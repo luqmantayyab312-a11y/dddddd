@@ -111,16 +111,69 @@ private val SLOT_CENTERS_X_NORM = floatArrayOf(
   0.3360f, // Slot 2
   0.4350f, // Slot 3
   0.5340f, // Slot 4
-  0.6335f, // Slot 5 (+ locked)
-  0.7325f, // Slot 6 (+ locked)
-  0.8315f, // Slot 7 (+ locked)
+  0.6340f, // Slot 5 (+ locked)
+  0.7360f, // Slot 6 (+ locked)
+  0.8400f, // Slot 7 (+ locked)
 )
 private const val SLOT_CENTER_Y_NORM = 0.3545f
+private const val SLOT_CARD_CENTER_Y_NORM = 0.3633f
+private const val SLOT_CARD_TILT_DEG = -16.7f
 private const val SLOT_TILT_DEG = -14.5f
 
 private fun slotCenterXNorm(index: Int): Float =
   if (index in SLOT_CENTERS_X_NORM.indices) SLOT_CENTERS_X_NORM[index]
   else 0.1313f + index * 0.104f
+
+private data class ParkedSlotBusLayout(
+  val centerX: Float,
+  val centerY: Float,
+  val drawW: Float,
+  val drawH: Float,
+  val tiltDeg: Float,
+)
+
+private fun computeParkedSlotBusLayout(
+  canvasW: Float,
+  canvasH: Float,
+  densityPxPerDp: Float,
+  slotIndex: Int,
+  capacity: Int,
+  arriveScale: Float = 1f,
+): ParkedSlotBusLayout {
+  val cardW = canvasW * 0.0760f
+  val cardH = canvasH * 0.0725f
+  val borderInset = maxOf(cardW * 0.056f, 1.8f * densityPxPerDp)
+  val innerW = (cardW - borderInset * 2f).coerceAtLeast(1f)
+  val innerH = (cardH - borderInset * 2f).coerceAtLeast(1f)
+
+  val targetHeightFrac =
+    when {
+      capacity <= 16 -> 0.78f // Small (16): matches yellow small bus in reference stand
+      capacity <= 24 -> 0.89f // Medium (24): sits proportionally between small (16) and big (40)
+      else -> 1.00f // Big (40): matches orange big bus filling full stand height
+    }
+  val drawW = (innerW * 0.92f * arriveScale).coerceAtLeast(1f)
+  val drawH = (innerH * targetHeightFrac * arriveScale).coerceAtLeast(1f)
+
+  val topMargin =
+    when {
+      capacity <= 16 -> innerH * 0.015f
+      capacity <= 24 -> innerH * 0.008f
+      else -> 0f
+    }
+  val targetLocalY = -innerH * 0.5f + topMargin + drawH * 0.5f
+  val tiltRad = (SLOT_CARD_TILT_DEG * PI / 180.0).toFloat()
+  val slotCx = slotCenterXNorm(slotIndex) * canvasW
+  val slotCardCy = SLOT_CARD_CENTER_Y_NORM * canvasH
+
+  return ParkedSlotBusLayout(
+    centerX = slotCx - targetLocalY * sin(tiltRad),
+    centerY = slotCardCy + targetLocalY * cos(tiltRad),
+    drawW = drawW,
+    drawH = drawH,
+    tiltDeg = SLOT_CARD_TILT_DEG,
+  )
+}
 
 private data class LotMetrics(
   val cellPx: Float,
@@ -131,17 +184,26 @@ private data class LotMetrics(
   val centerY: Float,
   val gridCols: Int,
   val gridRows: Int,
+  val isOrthographic: Boolean = false,
 ) {
   fun isoToScreenX(gx: Float, gy: Float): Float {
     val du = gx - gridCols * 0.5f
     val dv = gy - gridRows * 0.5f
-    return centerX + (du * IsoProjection.UX + dv * IsoProjection.VX) * cellPx
+    return if (isOrthographic) {
+      centerX + du * cellPx
+    } else {
+      centerX + (du * IsoProjection.UX + dv * IsoProjection.VX) * cellPx
+    }
   }
 
   fun isoToScreenY(gx: Float, gy: Float): Float {
     val du = gx - gridCols * 0.5f
     val dv = gy - gridRows * 0.5f
-    return centerY + (du * IsoProjection.UY + dv * IsoProjection.VY) * cellPx
+    return if (isOrthographic) {
+      centerY + dv * cellPx
+    } else {
+      centerY + (du * IsoProjection.UY + dv * IsoProjection.VY) * cellPx
+    }
   }
 
   fun isoToScreen(gx: Float, gy: Float): Offset =
@@ -150,6 +212,9 @@ private data class LotMetrics(
   fun screenToIso(sx: Float, sy: Float): Pair<Float, Float> {
     val rx = (sx - centerX) / cellPx.coerceAtLeast(1f)
     val ry = (sy - centerY) / cellPx.coerceAtLeast(1f)
+    if (isOrthographic) {
+      return (rx + gridCols * 0.5f) to (ry + gridRows * 0.5f)
+    }
     val det = (IsoProjection.UX * IsoProjection.VY - IsoProjection.UY * IsoProjection.VX).takeIf { abs(it) > 1e-4f } ?: 1f
     val du = (rx * IsoProjection.VY - ry * IsoProjection.VX) / det
     val dv = (IsoProjection.UX * ry - IsoProjection.UY * rx) / det
@@ -179,7 +244,27 @@ private fun computeLotMetrics(
   gridCols: Int,
   gridRows: Int,
   density: Float = 3f,
+  isOrthographic: Boolean = false,
 ): LotMetrics {
+  if (isOrthographic) {
+    val spanX = gridCols.toFloat().coerceAtLeast(4f)
+    val spanY = gridRows.toFloat().coerceAtLeast(4f)
+    val cellByW = (widthPx * 0.80f) / spanX
+    val cellByH = (heightPx * 0.84f) / spanY
+    val cellPx = min(cellByW, cellByH).coerceIn(14f * density, 44f * density)
+    val gapPx = (cellPx * 0.14f).coerceIn(2.5f * density, 5.5f * density)
+    return LotMetrics(
+      cellPx = cellPx,
+      stride = cellPx,
+      gapPx = gapPx,
+      cellBoxPx = cellPx - gapPx,
+      centerX = widthPx * 0.495f,
+      centerY = heightPx * 0.515f,
+      gridCols = gridCols,
+      gridRows = gridRows,
+      isOrthographic = true,
+    )
+  }
   val spanX = (gridCols * IsoProjection.UX + gridRows * IsoProjection.VX).coerceAtLeast(3.5f)
   val spanY = (gridCols * abs(IsoProjection.UY) + gridRows * IsoProjection.VY).coerceAtLeast(3.5f)
   val cellByW = (widthPx * 0.88f) / spanX
@@ -195,6 +280,7 @@ private fun computeLotMetrics(
     centerY = heightPx * 0.49f,
     gridCols = gridCols,
     gridRows = gridRows,
+    isOrthographic = false,
   )
 }
 
@@ -296,6 +382,33 @@ private val POSE_BACK_RIGHT =
     idleFlip = false,
   )
 
+private val POSE_LEVEL2_FRONT =
+  SheetDirectionPose(
+    row = 0,
+    frames = intArrayOf(0, 1, 0, 1),
+    flipPerFrame = booleanArrayOf(false, false, false, true),
+    idleCol = 0,
+    idleFlip = false,
+  )
+
+private val POSE_LEVEL2_FRONT_RIGHT =
+  SheetDirectionPose(
+    row = 0,
+    frames = intArrayOf(2, 0, 2, 0),
+    flipPerFrame = booleanArrayOf(false, false, false, false),
+    idleCol = 2,
+    idleFlip = false,
+  )
+
+private val POSE_LEVEL2_FRONT_LEFT =
+  SheetDirectionPose(
+    row = 0,
+    frames = intArrayOf(2, 0, 2, 0),
+    flipPerFrame = booleanArrayOf(true, true, true, true),
+    idleCol = 2,
+    idleFlip = true,
+  )
+
 private fun directionPoseForTangent(tx: Float, ty: Float): SheetDirectionPose {
   val angleDeg = (atan2(ty.toDouble(), tx.toDouble()) * 180.0 / PI).toFloat()
   return when {
@@ -333,6 +446,7 @@ private fun DrawScope.drawPassengerAsset(
   headScale: Float = 1f,
   widthScale: Float = 1f,
   heightScale: Float = 1f,
+  compactSphericalChibi: Boolean = false,
 ) {
   if (sprite == null) {
     return
@@ -363,7 +477,7 @@ private fun DrawScope.drawPassengerAsset(
 
     // Gentle vertical step lift without any squash/stretch so all 4 passengers stay strictly identical size
     val passLift = (0.5f * (1f - cos(cyclePos * PI))).toFloat()
-    walkBob = -passLift * drawH * 0.025f
+    walkBob = -passLift * (if (compactSphericalChibi) drawW * 0.020f else drawH * 0.025f)
     animScaleX = 1f
     animBounceY = bounceScaleY
     walkWaddleDeg = 0f
@@ -375,6 +489,59 @@ private fun DrawScope.drawPassengerAsset(
     animScaleX = 1f
     animBounceY = bounceScaleY
     walkWaddleDeg = 0f
+  }
+
+  if (compactSphericalChibi) {
+    val fullH = laneColumnWidthPx * uniformScale * (cellH.toFloat() / cellW.toFloat()) * 0.92f * heightScale
+    val effectiveHeadScale = (headScale * 1.10f).coerceIn(0.75f, 1.55f)
+
+    // Ground shadow tucked cleanly beneath twin feet so it never touches curbs
+    drawOval(
+      color = Color.Black.copy(alpha = 0.22f * alpha),
+      topLeft = Offset(center.x - drawW * 0.25f, center.y + fullH * 0.41f),
+      size = Size(drawW * 0.50f, fullH * 0.065f),
+    )
+
+    val totalLeanDeg = leanDeg + walkWaddleDeg
+    withTransform({
+      translate(center.x, center.y + walkBob)
+      if (totalLeanDeg != 0f) rotate(degrees = totalLeanDeg, pivot = Offset.Zero)
+      scale(
+        scaleX = (if (flipHorizontal) -1f else 1f) * animScaleX,
+        scaleY = animBounceY,
+        pivot = Offset.Zero,
+      )
+    }) {
+      // Subtle ambient-occlusion contour behind full figure so densely packed rows stay distinct
+      drawOval(
+        color = Color.Black.copy(alpha = 0.16f * alpha),
+        topLeft = Offset(-drawW * 0.29f, -fullH * 0.44f),
+        size = Size(drawW * 0.58f, fullH * 0.58f),
+      )
+
+      val splitSrcY = (cellH * 0.485f).roundToInt().coerceIn(1, cellH - 1)
+      val bodyDstH = (fullH * 0.50f).roundToInt().coerceAtLeast(1)
+      val neckY = -fullH * 0.03f
+      drawImage(
+        image = sprite,
+        srcOffset = IntOffset(frameCol * cellW, safeRow * cellH + splitSrcY),
+        srcSize = IntSize(cellW, cellH - splitSrcY),
+        dstOffset = IntOffset((-drawW * 0.5f).roundToInt(), neckY.roundToInt()),
+        dstSize = IntSize(drawW.roundToInt().coerceAtLeast(1), bodyDstH),
+        alpha = alpha,
+      )
+      val headW = drawW * effectiveHeadScale
+      val headH = headW * (splitSrcY.toFloat() / cellW.toFloat()) * 1.04f
+      drawImage(
+        image = sprite,
+        srcOffset = IntOffset(frameCol * cellW, safeRow * cellH),
+        srcSize = IntSize(cellW, splitSrcY),
+        dstOffset = IntOffset((-headW * 0.5f).roundToInt(), (neckY - headH * 0.88f).roundToInt()),
+        dstSize = IntSize(headW.roundToInt().coerceAtLeast(1), (headH + 1.5f).roundToInt().coerceAtLeast(1)),
+        alpha = alpha,
+      )
+    }
+    return
   }
 
   // Soft ground shadow directly beneath feet (foot-anchored so sprite spans -0.80*drawH .. +0.20*drawH)
@@ -509,11 +676,12 @@ fun ConveyorTrackView(
 
       if (passengers.isNotEmpty()) {
         val maxVisibleYDp = boxH.value + 32f
-        val minVisibleYDp = -(laneGeom.passengerSpriteHeightDp * passengerHeightScale * 0.45f)
+        val minVisibleYDp = -(laneGeom.passengerSpriteHeightDp * passengerHeightScale * 0.85f)
         val halfSpriteWDp = laneGeom.passengerSpriteWidthDp * passengerWidthScale * 0.65f
         val minVisibleXDp = -halfSpriteWDp
         val maxVisibleXDp = boxW.value + halfSpriteWDp
         val spriteBaseWidthPx = laneGeom.passengerSpriteWidthDp.dp.toPx()
+        val offscreenArmCullDist = -(laneGeom.rowSpacingDp * 2.5f + laneGeom.passengerSpriteHeightDp)
 
         // Sort strictly by screen Y ascending (painter's order) so closer rows naturally overlap rows behind
         data class RenderItem(
@@ -526,6 +694,7 @@ fun ConveyorTrackView(
 
         val renderList = ArrayList<RenderItem>(passengers.size)
         for (p in passengers) {
+          if (p.segment != ConveyorSegment.RING && p.distDp < offscreenArmCullDist) continue
           val (sample, posDp) =
             laneGeom.passengerCoords(
               segment = p.segment,
@@ -549,7 +718,7 @@ fun ConveyorTrackView(
           val p = item.passenger
           val sprite = assets.getPassengerSprite(p.color) ?: continue
           val (sCols, sRows) = assets.getPassengerGrid(p.color)
-          val pose = directionPoseForTangent(item.sample.tx, item.sample.ty)
+          val pose = POSE_LEVEL2_FRONT
           val beat = (conveyorOffsetPx * 0.068f) + (p.rowGroupId % 2) * 0.5f
 
           drawPassengerAsset(
@@ -567,6 +736,7 @@ fun ConveyorTrackView(
             headScale = passengerHeadScale,
             widthScale = passengerWidthScale,
             heightScale = passengerHeightScale,
+            compactSphericalChibi = true,
           )
         }
       }
@@ -651,14 +821,104 @@ fun WaitingSlotsRow(
     val bayHeight = (h * 0.090f).coerceAtLeast(64.dp)
     val closeFraction = DEPART_CLOSE_FRACTION
 
+    // Cover baked '+' stands on unlocked locked-slots with exact replicas of stands 1..4
+    if (slots.any { it.kind == SlotKind.LOCKED && it.unlocked }) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val cw = size.width
+        val ch = size.height
+        val cardW = cw * 0.0760f
+        val cardH = ch * 0.0725f
+        val borderInset = (cardW * 0.056f).coerceAtLeast(1.8.dp.toPx())
+        val innerW = (cardW - borderInset * 2f).coerceAtLeast(1f)
+        val innerH = (cardH - borderInset * 2f).coerceAtLeast(1f)
+
+        // Pass 1: Completely erase the baked '+' card + dashed border & shadow in native FillBounds space (941x1672)
+        // Strictly clip below y=539.5 (the yellow strip ends at y=536, baked '+' cards start at y=544)
+        val coverW941 = 941f * 0.0995f
+        val coverH1672 = 1672f * 0.0795f
+        val bakedCy1672 = 1672f * 0.3622f
+        withTransform({
+          scale(scaleX = cw / 941f, scaleY = ch / 1672f, pivot = Offset.Zero)
+        }) {
+          clipRect(left = 0f, top = 539.5f, right = 941f, bottom = 700f) {
+            for (slot in slots) {
+              if (slot.kind != SlotKind.LOCKED || !slot.unlocked) continue
+              val bakedCx941 =
+                when (slot.index) {
+                  5 -> 941f * 0.6350f
+                  6 -> 941f * 0.7391f
+                  7 -> 941f * 0.8438f
+                  else -> continue
+                }
+
+              withTransform({
+                translate(bakedCx941, bakedCy1672)
+                rotate(-17.2f, pivot = Offset.Zero)
+              }) {
+                drawRoundRect(
+                  brush =
+                    Brush.verticalGradient(
+                      colors = listOf(Color(0xFF8A9BBD), Color(0xFF8B9CBD), Color(0xFF8D9DBF)),
+                      startY = -coverH1672 * 0.5f,
+                      endY = coverH1672 * 0.5f,
+                    ),
+                  topLeft = Offset(-coverW941 * 0.5f, -coverH1672 * 0.5f),
+                  size = Size(coverW941, coverH1672),
+                  cornerRadius = CornerRadius(coverW941 * 0.18f),
+                )
+              }
+            }
+          }
+        }
+
+        // Pass 2: Draw crisp white-bordered navy stand replicas identical to stands 1..4
+        for (slot in slots) {
+          if (slot.kind != SlotKind.LOCKED || !slot.unlocked) continue
+          val scx = slotCenterXNorm(slot.index) * cw
+          val scy = SLOT_CARD_CENTER_Y_NORM * ch
+
+          withTransform({
+            translate(scx, scy)
+            rotate(SLOT_CARD_TILT_DEG, pivot = Offset.Zero)
+          }) {
+            // Subtle outer shadow rim matching stands 1..4
+            drawRoundRect(
+              color = Color(0xFF566B9B),
+              topLeft = Offset(-cardW * 0.5f - 0.6.dp.toPx(), -cardH * 0.5f - 0.6.dp.toPx()),
+              size = Size(cardW + 1.4.dp.toPx(), cardH + 2.0.dp.toPx()),
+              cornerRadius = CornerRadius(cardW * 0.24f),
+            )
+
+            // Crisp white outer frame identical to stands 1..4
+            drawRoundRect(
+              color = Color(0xFFF6FAFF),
+              topLeft = Offset(-cardW * 0.5f, -cardH * 0.5f),
+              size = Size(cardW, cardH),
+              cornerRadius = CornerRadius(cardW * 0.23f),
+            )
+
+            // Deep royal-navy interior identical to stands 1..4 (#152B8A)
+            drawRoundRect(
+              brush =
+                Brush.verticalGradient(
+                  colors = listOf(Color(0xFF152C8E), Color(0xFF152B8A), Color(0xFF142784)),
+                  startY = -innerH * 0.5f,
+                  endY = innerH * 0.5f,
+                ),
+              topLeft = Offset(-innerW * 0.5f, -innerH * 0.5f),
+              size = Size(innerW, innerH),
+              cornerRadius = CornerRadius(innerW * 0.19f),
+            )
+          }
+        }
+      }
+    }
+
     for (slot in slots) {
       val occupant = slot.occupantVehicleId?.let { id -> vehicles.firstOrNull { it.id == id } }
       val cx = w * slotCenterXNorm(slot.index)
       val cy = h * SLOT_CENTER_Y_NORM
-      val showOccupant =
-        occupant != null &&
-          (occupant.stage == VehicleStage.PARKED ||
-            (occupant.stage == VehicleStage.DEPARTING_FULL && occupant.animProgress < closeFraction))
+      val showOccupant = occupant != null && occupant.stage == VehicleStage.PARKED
 
       Box(
         modifier =
@@ -670,14 +930,7 @@ fun WaitingSlotsRow(
             .testTag("waiting_slot_${slot.index}"),
         contentAlignment = Alignment.Center,
       ) {
-        if (slot.kind == SlotKind.LOCKED && slot.unlocked) {
-          Image(
-            painter = painterResource(id = R.drawable.img_slot_normal),
-            contentDescription = "Unlocked Waiting Slot",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(1.18f),
-          )
-        } else if (slot.kind == SlotKind.LOCKED && !slot.unlocked && slot.index in 1..4) {
+        if (slot.kind == SlotKind.LOCKED && !slot.unlocked && slot.index in 1..4) {
           // Visual lock + badge when higher levels start with fewer free bays
           Canvas(modifier = Modifier.fillMaxSize()) {
             rotate(SLOT_TILT_DEG, pivot = Offset(size.width * 0.5f, size.height * 0.5f)) {
@@ -722,9 +975,10 @@ fun WaitingSlotsRow(
 
         if (showOccupant && occupant != null) {
           val arriveScale = occupant.squashFactor
-          val topUpSprite = assets.getWaitingBayBusSprite(occupant.color)
+          val topUpSprite = assets.getWaitingBayBusSprite(occupant.color, occupant.capacity)
           val passengerSprite = assets.getPassengerSprite(occupant.color)
           val inFlightCount = jumpingPassengers.count { it.targetVehicleId == occupant.id }
+          val densityPx = LocalDensity.current.density
 
           Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width * 0.5f, size.height * 0.5f)
@@ -736,23 +990,32 @@ fun WaitingSlotsRow(
                 fontSizeSp = 7f,
               )
             } else {
-              val maxW = (size.width * 0.94f * arriveScale).coerceAtLeast(1f)
-              val maxH = (size.height * 0.96f * arriveScale).coerceAtLeast(1f)
-              val scale = min(maxW / topUpSprite.width.toFloat(), maxH / topUpSprite.height.toFloat())
-              val drawW = (topUpSprite.width * scale).coerceAtLeast(1f)
-              val drawH = (topUpSprite.height * scale).coerceAtLeast(1f)
+              val layout =
+                computeParkedSlotBusLayout(
+                  canvasW = w.toPx(),
+                  canvasH = h.toPx(),
+                  densityPxPerDp = densityPx,
+                  slotIndex = slot.index,
+                  capacity = occupant.capacity,
+                  arriveScale = arriveScale,
+                )
+              val dx = layout.centerX - cx.toPx()
+              val dy = layout.centerY - cy.toPx()
 
               withTransform({
-                translate(center.x, center.y)
-                rotate(SLOT_TILT_DEG, pivot = Offset.Zero)
+                translate(center.x + dx, center.y + dy)
+                rotate(layout.tiltDeg, pivot = Offset.Zero)
               }) {
                 drawOpenTopBusBody(
                   topSprite = topUpSprite,
                   passengerSprite = passengerSprite,
                   vehicle = occupant,
-                  drawW = drawW,
-                  drawH = drawH,
+                  drawW = layout.drawW,
+                  drawH = layout.drawH,
                   inFlightTowardRoof = inFlightCount,
+                  sunOpenWFrac = 204f / 256f,
+                  sunOpenHFrac = (topUpSprite.height - 110f) / topUpSprite.height.toFloat(),
+                  sunOpenCenterYFrac = -23f / topUpSprite.height.toFloat(),
                 )
               }
             }
@@ -858,6 +1121,7 @@ fun ParkingLotCanvas(
   tutorialVehicleId: Int?,
   onLotTap: (Float, Float) -> Unit,
   modifier: Modifier = Modifier,
+  isOrthographicLot: Boolean = false,
 ) {
   val assets = rememberAssetManager()
   val textMeasurer = rememberTextMeasurer()
@@ -877,15 +1141,31 @@ fun ParkingLotCanvas(
         Modifier
           .fillMaxSize()
           .testTag("parking_lot_canvas")
-          .pointerInput(gridCols, gridRows) {
+          .pointerInput(gridCols, gridRows, isOrthographicLot) {
             detectTapGestures { offset ->
-              val m = computeLotMetrics(size.width.toFloat(), size.height.toFloat(), gridCols, gridRows, density)
+              val m =
+                computeLotMetrics(
+                  size.width.toFloat(),
+                  size.height.toFloat(),
+                  gridCols,
+                  gridRows,
+                  density,
+                  isOrthographic = isOrthographicLot,
+                )
               val (gx, gy) = m.screenToIso(offset.x, offset.y)
               onLotTap(gx, gy)
             }
           },
     ) {
-      val m = computeLotMetrics(size.width, size.height, gridCols, gridRows, density)
+      val m =
+        computeLotMetrics(
+          size.width,
+          size.height,
+          gridCols,
+          gridRows,
+          density,
+          isOrthographic = isOrthographicLot,
+        )
       val cellPx = m.cellPx
 
       for (tunnel in tunnels) {
@@ -908,43 +1188,72 @@ fun ParkingLotCanvas(
               it.stage == VehicleStage.SPAWNING_FROM_TUNNEL
           }
           .sortedWith(
-            compareBy<VehicleEntity> { IsoProjection.UY * it.x + IsoProjection.VY * it.y }
-              .thenBy { IsoProjection.UX * it.x + IsoProjection.VX * it.y }
-              .thenBy { it.id }
+            if (isOrthographicLot) {
+              compareBy<VehicleEntity> { it.y }
+                .thenBy { it.x }
+                .thenBy { it.id }
+            } else {
+              compareBy<VehicleEntity> { IsoProjection.UY * it.x + IsoProjection.VY * it.y }
+                .thenBy { IsoProjection.UX * it.x + IsoProjection.VX * it.y }
+                .thenBy { it.id }
+            }
           )
 
+      var tutorialTargetCenter: Offset? = null
       for (v in lotVehicles) {
         val shakeJitter =
           if (v.shakePhase > 0f) sin(v.shakePhase * 28.0).toFloat() * 3.dp.toPx() * v.shakePhase else 0f
-        val (sdx, sdy) = isoScreenDirection(v.direction)
+        val (sdx, sdy) =
+          if (isOrthographicLot) v.direction.dx to v.direction.dy
+          else isoScreenDirection(v.direction)
         val bx = v.x + v.direction.dx * v.bumpOffset
         val by = v.y + v.direction.dy * v.bumpOffset
         val basePos = m.isoToScreen(bx, by)
         val cx = basePos.x - sdy * shakeJitter
         val cy = basePos.y + sdx * shakeJitter
 
-        drawIsoLotBusSprite(
-          assets = assets,
-          textMeasurer = textMeasurer,
-          v = v,
-          center = Offset(cx, cy),
-          cellPx = cellPx,
-        )
-
-        if (tutorialVehicleId == v.id && (v.stage == VehicleStage.IN_LOT || v.stage == VehicleStage.INTRO_SLIDING)) {
-          drawCircle(
-            color = GoldCoin.copy(alpha = 0.78f - 0.42f * handBob),
-            radius = cellPx * (0.95f + 0.16f * handBob),
+        if (isOrthographicLot) {
+          drawOrthoLotBusSprite(
+            assets = assets,
+            textMeasurer = textMeasurer,
+            v = v,
             center = Offset(cx, cy),
-            style = Stroke(width = 3.5.dp.toPx()),
-          )
-          drawTutorialHand(
-            handBitmap = tutorialHandBitmap,
-            targetCenter = Offset(cx, cy),
             cellPx = cellPx,
-            tapProgress = handBob,
+          )
+        } else {
+          drawIsoLotBusSprite(
+            assets = assets,
+            textMeasurer = textMeasurer,
+            v = v,
+            center = Offset(cx, cy),
+            cellPx = cellPx,
           )
         }
+
+        if (tutorialVehicleId == v.id && (v.stage == VehicleStage.IN_LOT || v.stage == VehicleStage.INTRO_SLIDING)) {
+          tutorialTargetCenter = Offset(cx, cy)
+        }
+      }
+
+      tutorialTargetCenter?.let { target ->
+        val rippleRadius = cellPx * (0.36f + 0.10f * handBob)
+        drawCircle(
+          color = Color.White.copy(alpha = 0.22f - 0.12f * handBob),
+          radius = rippleRadius,
+          center = target,
+        )
+        drawCircle(
+          color = Color.White.copy(alpha = 0.55f - 0.30f * handBob),
+          radius = rippleRadius,
+          center = target,
+          style = Stroke(width = 1.6.dp.toPx()),
+        )
+        drawTutorialHand(
+          handBitmap = tutorialHandBitmap,
+          targetCenter = target,
+          cellPx = cellPx,
+          tapProgress = handBob,
+        )
       }
     }
   }
@@ -1041,6 +1350,56 @@ private fun DrawScope.drawIsoLotBusSprite(
   }
 }
 
+private fun DrawScope.drawOrthoLotBusSprite(
+  assets: AssetManager,
+  @Suppress("UNUSED_PARAMETER") textMeasurer: TextMeasurer,
+  v: VehicleEntity,
+  center: Offset,
+  cellPx: Float,
+  angleOverrideDeg: Float? = null,
+) {
+  val renderAngle = angleOverrideDeg ?: v.direction.angleDeg
+  val sprite =
+    assets.getOrthoBusSprite(
+      color = v.color,
+      angleDeg = renderAngle,
+      lengthInCells = v.lengthInCells,
+      widthInCells = v.widthInCells,
+    )
+  val drawSize =
+    cellPx * (com.example.game.OrthoProjection.SPRITE_SIZE_PX / com.example.game.OrthoProjection.PX_PER_CELL) *
+      v.squashFactor
+
+  drawImage(
+    image = sprite,
+    dstOffset = IntOffset((center.x - drawSize * 0.5f).roundToInt(), (center.y - drawSize * 0.5f).roundToInt()),
+    dstSize = IntSize(drawSize.roundToInt().coerceAtLeast(1), drawSize.roundToInt().coerceAtLeast(1)),
+  )
+
+  if (v.flashRedTimer > 0f) {
+    val fw = v.lengthInCells * cellPx * 0.94f
+    val fh = v.widthInCells * cellPx * 0.94f
+    withTransform({
+      translate(center.x, center.y)
+      rotate(renderAngle, pivot = Offset.Zero)
+    }) {
+      drawRoundRect(
+        color = AlertRed.copy(alpha = 0.45f),
+        topLeft = Offset(-fw * 0.5f, -fh * 0.5f),
+        size = Size(fw, fh),
+        cornerRadius = CornerRadius(fh * 0.25f),
+      )
+      drawRoundRect(
+        color = Color.White.copy(alpha = 0.88f),
+        topLeft = Offset(-fw * 0.5f, -fh * 0.5f),
+        size = Size(fw, fh),
+        cornerRadius = CornerRadius(fh * 0.25f),
+        style = Stroke(width = 2.dp.toPx()),
+      )
+    }
+  }
+}
+
 private fun DrawScope.drawTunnelPortal(
   tunnel: TunnelState,
   originX: Float,
@@ -1114,6 +1473,9 @@ private fun DrawScope.drawOpenTopBusBody(
   drawW: Float,
   drawH: Float,
   inFlightTowardRoof: Int = 0,
+  sunOpenWFrac: Float = 0.797f,
+  sunOpenHFrac: Float = 0.771f,
+  sunOpenCenterYFrac: Float = -0.048f,
 ) {
   drawImage(
     image = topSprite,
@@ -1133,9 +1495,9 @@ private fun DrawScope.drawOpenTopBusBody(
       (vehicle.capacity - remainingToLand).coerceIn(0, vehicle.capacity)
     }
 
-  val fullOpenW = drawW * 0.797f
-  val fullOpenH = drawH * 0.771f
-  val openCenterY = -drawH * 0.048f
+  val fullOpenW = drawW * sunOpenWFrac
+  val fullOpenH = drawH * sunOpenHFrac
+  val openCenterY = drawH * sunOpenCenterYFrac
   val fullTop = openCenterY - fullOpenH * 0.5f
   val fullLeft = -fullOpenW * 0.5f
 
@@ -1277,17 +1639,16 @@ private fun DrawScope.drawLotVehicleSprite(
   gapPx: Float,
   angleOverrideDeg: Float? = null,
 ) {
+  val busLongPx = (v.lengthInCells * stridePx - gapPx * 0.35f).coerceAtLeast(stridePx * 0.90f)
+  val busShortPx = (v.widthInCells * stridePx - gapPx * 0.20f).coerceAtLeast(stridePx * 0.60f)
+
   val isStaticHorizontal =
     angleOverrideDeg == null && (v.direction == Direction.LEFT || v.direction == Direction.RIGHT)
   if (isStaticHorizontal) {
     val horizSprite = assets.getBusSprite(v.color, BusView.HORIZ)
     if (horizSprite != null) {
-      val maxW = (stridePx * 2f - gapPx).coerceAtLeast(1f)
-      val maxH = (stridePx - gapPx).coerceAtLeast(1f)
-      val baseScale = min(maxW / horizSprite.width.toFloat(), maxH / horizSprite.height.toFloat())
-      val uniformScale = baseScale * v.squashFactor
-      val drawW = horizSprite.width * uniformScale
-      val drawH = horizSprite.height * uniformScale
+      val drawW = busLongPx * v.squashFactor
+      val drawH = busShortPx * v.squashFactor
       val flipRight = v.direction == Direction.RIGHT
 
       withTransform({
@@ -1295,8 +1656,8 @@ private fun DrawScope.drawLotVehicleSprite(
         if (flipRight) scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
       }) {
         drawOval(
-          color = Color.Black.copy(alpha = 0.22f),
-          topLeft = Offset(-drawW * 0.46f, -drawH * 0.36f + 2.dp.toPx()),
+          color = Color.Black.copy(alpha = 0.24f),
+          topLeft = Offset(-drawW * 0.46f, -drawH * 0.34f + 2.5.dp.toPx()),
           size = Size(drawW * 0.92f, drawH * 0.84f),
         )
         drawImage(
@@ -1320,9 +1681,11 @@ private fun DrawScope.drawLotVehicleSprite(
   val isMovingDown =
     if (angleOverrideDeg != null) {
       val normAngle = ((angleOverrideDeg % 360f) + 360f) % 360f
-      normAngle in 45f..135f
+      normAngle in 20f..160f
     } else {
-      v.direction == Direction.DOWN
+      v.direction == Direction.DOWN ||
+        v.direction == Direction.DOWN_LEFT ||
+        v.direction == Direction.DOWN_RIGHT
     }
   val topView = if (isMovingDown) BusView.TOP_FRONT else BusView.TOP_REAR
   val topSprite = assets.getBusSprite(v.color, topView) ?: assets.getBusSprite(v.color, BusView.TOP_FRONT)
@@ -1345,10 +1708,8 @@ private fun DrawScope.drawLotVehicleSprite(
     } else {
       baseAngleDeg + 90f
     }
-  val maxShortPx = (stridePx - gapPx).coerceAtLeast(1f)
-  val maxLongPx = (stridePx * 2f - gapPx).coerceAtLeast(1f)
-  val drawW = maxShortPx * 0.96f * v.squashFactor
-  val drawH = min(maxLongPx * 0.94f, maxShortPx * 1.78f) * v.squashFactor
+  val drawW = busShortPx * v.squashFactor
+  val drawH = busLongPx * v.squashFactor
   val flashRed = v.flashRedTimer > 0f
   val passengerSprite = assets.getPassengerSprite(v.color)
 
@@ -1356,6 +1717,11 @@ private fun DrawScope.drawLotVehicleSprite(
     translate(center.x, center.y)
     rotate(rotationDeg, pivot = Offset.Zero)
   }) {
+    drawOval(
+      color = Color.Black.copy(alpha = 0.22f),
+      topLeft = Offset(-drawW * 0.42f, -drawH * 0.42f + 2.5.dp.toPx()),
+      size = Size(drawW * 0.88f, drawH * 0.88f),
+    )
     drawOpenTopBusBody(
       topSprite = topSprite,
       passengerSprite = passengerSprite,
@@ -1460,16 +1826,16 @@ private fun DrawScope.drawTutorialHand(
   cellPx: Float,
   tapProgress: Float,
 ) {
-  val handW = maxOf(54.dp.toPx(), cellPx * 1.12f)
+  val handW = maxOf(62.dp.toPx(), cellPx * 1.48f)
   val handH = handW * (handBitmap.height.toFloat() / handBitmap.width.toFloat())
-  val hoverOffsetX = (12f - 10f * tapProgress).dp.toPx()
-  val hoverOffsetY = (-8f + 10f * tapProgress).dp.toPx()
-  val pressScale = 1.06f - 0.14f * tapProgress
-  val pressTilt = 4f - 7f * tapProgress
+  val hoverOffsetX = (7f - 6f * tapProgress).dp.toPx() + cellPx * 0.06f
+  val hoverOffsetY = (-3f + 7f * tapProgress).dp.toPx() + cellPx * 0.06f
+  val pressScale = 1.04f - 0.12f * tapProgress
+  val pressTilt = 3f - 6f * tapProgress
   val tipX = targetCenter.x + hoverOffsetX
   val tipY = targetCenter.y + hoverOffsetY
-  val dstLeft = -(handW * 0.10f)
-  val dstTop = -(handH * 0.10f)
+  val dstLeft = -(handW * 0.08f)
+  val dstTop = -(handH * 0.08f)
 
   withTransform({
     translate(left = tipX, top = tipY)
@@ -1505,6 +1871,7 @@ fun PlayfieldEffectsOverlay(
   floatingTexts: List<FloatingText>,
   totalSlots: Int,
   modifier: Modifier = Modifier,
+  isOrthographicLot: Boolean = false,
 ) {
   val assets = rememberAssetManager()
   val textMeasurer = rememberTextMeasurer()
@@ -1515,7 +1882,15 @@ fun PlayfieldEffectsOverlay(
 
     val lotTop = h * 0.452f
     val lotH = h * 0.455f
-    val m = computeLotMetrics(w, lotH, gridCols, gridRows, density)
+    val m =
+      computeLotMetrics(
+        w,
+        lotH,
+        gridCols,
+        gridRows,
+        density,
+        isOrthographic = isOrthographicLot,
+      )
     val cellPx = m.cellPx
     val gapPx = m.gapPx
 
@@ -1532,71 +1907,57 @@ fun PlayfieldEffectsOverlay(
 
     for (v in vehicles) {
       if (v.stage == VehicleStage.DEPARTING_FULL && v.slotIndex >= 0) {
-        val rawDepartP = v.animProgress.coerceIn(0f, 1f)
-        if (rawDepartP < closeFraction) continue
-        val p = ((rawDepartP - closeFraction) / (1f - closeFraction)).coerceIn(0f, 1f)
-        val slotCx = slotCenterXNorm(v.slotIndex) * w
-        val slotCy = SLOT_CENTER_Y_NORM * h
-        val exitLaneY = rightGapY
+        val p = v.animProgress.coerceIn(0f, 1f)
+        val slotLayout =
+          computeParkedSlotBusLayout(
+            canvasW = w,
+            canvasH = h,
+            densityPxPerDp = 1.dp.toPx(),
+            slotIndex = v.slotIndex,
+            capacity = v.capacity,
+          )
+        val startPt = Offset(slotLayout.centerX, slotLayout.centerY)
+        val exitLaneY = h * 0.430f
+        val downDy = (exitLaneY - slotLayout.centerY).coerceAtLeast(18.dp.toPx())
+        val tiltRad = (slotLayout.tiltDeg * PI / 180.0).toFloat()
+        val straightOutDx = -sin(tiltRad) * (downDy / cos(tiltRad))
+        val cornerPt = Offset(slotLayout.centerX + straightOutDx, exitLaneY)
+        val endPt = Offset(w * 1.32f, exitLaneY)
+        val seg1Len = hypot(cornerPt.x - startPt.x, cornerPt.y - startPt.y)
+        val cutRadius = minOf(16.dp.toPx(), seg1Len * 0.34f, (endPt.x - cornerPt.x) * 0.45f).coerceAtLeast(2f)
+        val pullLen = (seg1Len - cutRadius).coerceAtLeast(1f)
+        val departCurve = smoothCornerPolyline(listOf(startPt, cornerPt, endPt), radiusPx = cutRadius, arcSteps = 12)
+        val totalLen = samplePolyline(departCurve, 1f).totalLenPx.coerceAtLeast(1f)
+        val pullFrac = (pullLen / totalLen).coerceIn(0.04f, 0.80f)
 
-        if (p < 0.28f) {
-          val localT = (p / 0.28f).coerceIn(0f, 1f)
-          val pullOutX = slotCx + (bayW * 0.72f) * (localT * localT)
-          val pullOutY = slotCy + (exitLaneY - slotCy) * (localT * localT * (3f - 2f * localT))
-          val isoSprite = assets.getBusSprite(v.color, BusView.ISO_2)
-          if (localT > 0.25f && isoSprite != null) {
-            drawOval(
-              color = Color.Black.copy(alpha = 0.24f),
-              topLeft = Offset(pullOutX - bayW * 0.48f, pullOutY - bayH * 0.18f + 3.dp.toPx()),
-              size = Size(bayW * 0.96f, bayH * 0.42f),
-            )
-            drawSpriteUniform(
-              sprite = isoSprite,
-              missingLabel = "Missing bus_${v.color.assetKey}_iso_2",
-              textMeasurer = textMeasurer,
-              center = Offset(pullOutX, pullOutY),
-              maxW = bayH * 0.98f,
-              maxH = bayH * 0.96f,
-              flipHorizontal = false,
-            )
+        val pathFrac =
+          if (p <= 0.28f) {
+            val t = (p / 0.28f).coerceIn(0f, 1f)
+            val pullEase = t * (1.20f - 0.20f * t)
+            pullFrac * pullEase
           } else {
-            val parkedSprite = assets.getParkedBusSprite(v.color)
-            val rotDeg = SLOT_TILT_DEG * (1f - localT)
-            val maxSlotW = bayW * 0.94f
-            val maxSlotH = bayH * 0.96f
-            val scale = min(maxSlotW / parkedSprite.width.toFloat(), maxSlotH / parkedSprite.height.toFloat())
-            val drawW = (parkedSprite.width * scale).roundToInt().coerceAtLeast(1)
-            val drawH = (parkedSprite.height * scale).roundToInt().coerceAtLeast(1)
-            withTransform({
-              translate(pullOutX, pullOutY)
-              rotate(rotDeg, pivot = Offset.Zero)
-            }) {
-              drawImage(
-                image = parkedSprite,
-                dstOffset = IntOffset(-drawW / 2, -drawH / 2),
-                dstSize = IntSize(drawW, drawH),
-              )
-            }
+            val t = ((p - 0.28f) / 0.72f).coerceIn(0f, 1f)
+            val driveEase = 0.20f * t + 0.80f * t * t
+            pullFrac + (1f - pullFrac) * driveEase
           }
-        } else {
-          val blastT = ((p - 0.28f) / 0.72f).coerceIn(0f, 1f)
-          val accel = blastT * blastT
-          val startX = slotCx + bayW * 0.72f
-          val drawX = startX + (w * 1.45f - startX) * accel
-          val drawY = exitLaneY
-          val alpha = (1f - (blastT - 0.78f).coerceAtLeast(0f) / 0.22f).coerceIn(0f, 1f)
-          val departingLen = bayH * 0.96f
-          val departingThick = bayW * 0.96f
+        val sampled = samplePolyline(departCurve, pathFrac)
+        val rotDeg = sampled.angleDeg - 90f
 
+        // Subtle exhaust puffs trailing behind the rear of the departing open-top bus
+        if (p > 0.14f) {
+          val puffT = ((p - 0.14f) / 0.86f).coerceIn(0f, 1f)
           val puffSheet = assets.getExhaustPuffSheet()
+          val rearRad = (rotDeg + 90f) * (PI / 180.0)
+          val fwdX = cos(rearRad).toFloat()
+          val fwdY = sin(rearRad).toFloat()
           for (sIdx in 0..3) {
-            val trailLag = sIdx * 11.dp.toPx() + blastT * 16.dp.toPx()
-            val puffAlpha = ((1f - sIdx * 0.20f) * (1f - blastT * 0.58f) * 0.85f).coerceIn(0f, 1f)
-            val puffX = drawX - departingLen * 0.56f - trailLag
-            val puffY = drawY + ((sIdx % 2) * 4 - 2).dp.toPx() - blastT * (2f + sIdx).dp.toPx()
+            val trailLag = slotLayout.drawH * 0.52f + sIdx * 10.dp.toPx() + puffT * 14.dp.toPx()
+            val puffAlpha = ((1f - sIdx * 0.22f) * (1f - puffT * 0.62f) * 0.80f).coerceIn(0f, 1f)
+            val puffX = sampled.pos.x - fwdX * trailLag
+            val puffY = sampled.pos.y - fwdY * trailLag + ((sIdx % 2) * 3 - 1.5f).dp.toPx()
             if (puffSheet != null) {
-              val puffFrame = (sIdx * 2 + (blastT * 5f).roundToInt()).coerceIn(0, 8)
-              val puffSize = (13.dp.toPx() + sIdx * 4.dp.toPx()) * (0.78f + 0.38f * blastT)
+              val puffFrame = (sIdx * 2 + (puffT * 5f).roundToInt()).coerceIn(0, 8)
+              val puffSize = (12.dp.toPx() + sIdx * 3.5.dp.toPx()) * (0.78f + 0.35f * puffT)
               drawStripFrame(
                 sheet = puffSheet,
                 frameCount = 9,
@@ -1607,7 +1968,7 @@ fun PlayfieldEffectsOverlay(
                 alpha = puffAlpha,
               )
             } else {
-              val puffR = (5.5.dp.toPx() + sIdx * 1.8.dp.toPx()) * (0.7f + 0.4f * blastT)
+              val puffR = (5.dp.toPx() + sIdx * 1.6.dp.toPx()) * (0.7f + 0.38f * puffT)
               drawCircle(
                 color = Color(0xFFF2F6FB).copy(alpha = puffAlpha),
                 radius = puffR,
@@ -1615,17 +1976,25 @@ fun PlayfieldEffectsOverlay(
               )
             }
           }
+        }
 
-          val sideSprite = assets.getBusSprite(v.color, BusView.SIDE) ?: assets.getBusSprite(v.color, BusView.HORIZ)
-          drawSpriteUniform(
-            sprite = sideSprite,
-            missingLabel = "Missing bus_${v.color.assetKey}_side",
-            textMeasurer = textMeasurer,
-            center = Offset(drawX, drawY),
-            maxW = departingLen * 1.24f,
-            maxH = departingThick * 1.12f,
-            flipHorizontal = true,
-            alpha = alpha,
+        // Draw the exact open-top bus with all seated passengers (no roof close, no arrow sprite)
+        val topUpSprite = assets.getWaitingBayBusSprite(v.color, v.capacity) ?: assets.getParkedBusSprite(v.color, v.capacity)
+        val passengerSprite = assets.getPassengerSprite(v.color)
+        withTransform({
+          translate(sampled.pos.x, sampled.pos.y)
+          rotate(rotDeg, pivot = Offset.Zero)
+        }) {
+          drawOpenTopBusBody(
+            topSprite = topUpSprite,
+            passengerSprite = passengerSprite,
+            vehicle = v.copy(roofOpenProgress = 1f, boardedCount = v.capacity, reservedCount = v.capacity),
+            drawW = slotLayout.drawW,
+            drawH = slotLayout.drawH,
+            inFlightTowardRoof = 0,
+            sunOpenWFrac = 204f / 256f,
+            sunOpenHFrac = (topUpSprite.height - 110f) / topUpSprite.height.toFloat(),
+            sunOpenCenterYFrac = -23f / topUpSprite.height.toFloat(),
           )
         }
         continue
@@ -1637,8 +2006,10 @@ fun PlayfieldEffectsOverlay(
       val slotCx = slotCenterXNorm(v.slotIndex) * w
       val slotCy = SLOT_CENTER_Y_NORM * h
 
-      // Drive cleanly straight out along the isometric diagonal onto the outer perimeter road, then up to slot
-      val (sdx, sdy) = isoScreenDirection(v.direction)
+      // Drive cleanly straight out along the lot exit vector onto the outer perimeter road, then up to slot
+      val (sdx, sdy) =
+        if (isOrthographicLot) v.direction.dx to v.direction.dy
+        else isoScreenDirection(v.direction)
       val tX =
         when {
           sdx < -0.01f -> (leftRoadX - startPt.x) / sdx
@@ -1713,7 +2084,7 @@ fun PlayfieldEffectsOverlay(
       val absDx = abs(tangDx)
       val sideSprite = assets.getBusSprite(v.color, BusView.SIDE) ?: assets.getBusSprite(v.color, BusView.HORIZ)
 
-      if (approachT < 0.20f && absDx > 0.86f && abs(tangDy) < 0.28f && sideSprite != null) {
+      if (!isOrthographicLot && approachT < 0.20f && absDx > 0.86f && abs(tangDy) < 0.28f && sideSprite != null) {
         drawOval(
           color = Color.Black.copy(alpha = 0.22f),
           topLeft = Offset(sampled.pos.x - curLongBox * 0.44f, sampled.pos.y - curLongBox * 0.18f + 2.5.dp.toPx()),
@@ -1729,49 +2100,67 @@ fun PlayfieldEffectsOverlay(
           flipHorizontal = tangDx > 0f,
         )
       } else if (approachT < 0.20f) {
-        val driveIsoView =
-          when {
-            tangDx >= 0f && tangDy < 0f -> BusView.ISO_1
-            tangDx >= 0f && tangDy >= 0f -> BusView.ISO_2
-            tangDx < 0f && tangDy >= 0f -> BusView.ISO_3
-            else -> BusView.ISO_4
-          }
-        val isoSprite = assets.getBestIsoBusSprite(v.color, driveIsoView)
-        if (isoSprite != null) {
-          val driveDrawSize = curStride * (IsoProjection.SPRITE_SIZE_PX / IsoProjection.PX_PER_CELL)
-          drawSpriteUniform(
-            sprite = isoSprite,
-            missingLabel = "Missing bus_${v.color.assetKey}_iso",
-            textMeasurer = textMeasurer,
-            center = sampled.pos,
-            maxW = driveDrawSize,
-            maxH = driveDrawSize,
-          )
-        } else {
-          drawLotVehicleSprite(
+        if (isOrthographicLot) {
+          drawOrthoLotBusSprite(
             assets = assets,
             textMeasurer = textMeasurer,
             v = v,
             center = sampled.pos,
-            stridePx = curStride,
-            gapPx = gapPx,
+            cellPx = curStride,
             angleOverrideDeg = blendedAngle,
           )
+        } else {
+          val driveIsoView =
+            when {
+              tangDx >= 0f && tangDy < 0f -> BusView.ISO_1
+              tangDx >= 0f && tangDy >= 0f -> BusView.ISO_2
+              tangDx < 0f && tangDy >= 0f -> BusView.ISO_3
+              else -> BusView.ISO_4
+            }
+          val isoSprite = assets.getBestIsoBusSprite(v.color, driveIsoView)
+          if (isoSprite != null) {
+            val driveDrawSize = curStride * (IsoProjection.SPRITE_SIZE_PX / IsoProjection.PX_PER_CELL)
+            drawSpriteUniform(
+              sprite = isoSprite,
+              missingLabel = "Missing bus_${v.color.assetKey}_iso",
+              textMeasurer = textMeasurer,
+              center = sampled.pos,
+              maxW = driveDrawSize,
+              maxH = driveDrawSize,
+            )
+          } else {
+            drawLotVehicleSprite(
+              assets = assets,
+              textMeasurer = textMeasurer,
+              v = v,
+              center = sampled.pos,
+              stridePx = curStride,
+              gapPx = gapPx,
+              angleOverrideDeg = blendedAngle,
+            )
+          }
         }
       } else {
         // Pull cleanly into the waiting slot with the exact slot-aligned parked bus sprite (zero intermediate sprite pop)
-        val parkedSprite = assets.getParkedBusSprite(v.color)
+        val parkedSprite = assets.getParkedBusSprite(v.color, v.capacity)
+        val targetLayout =
+          computeParkedSlotBusLayout(
+            canvasW = w,
+            canvasH = h,
+            densityPxPerDp = 1.dp.toPx(),
+            slotIndex = v.slotIndex,
+            capacity = v.capacity,
+          )
         val settleT = ((approachT - 0.20f) / 0.80f).coerceIn(0f, 1f)
-        val startPullSizeW = bayW * 0.82f
-        val startPullSizeH = bayH * 0.84f
-        val maxSlotW = startPullSizeW + (bayW * 0.94f - startPullSizeW) * settleT
-        val maxSlotH = startPullSizeH + (bayH * 0.96f - startPullSizeH) * settleT
-        val scale = min(maxSlotW / parkedSprite.width.toFloat(), maxSlotH / parkedSprite.height.toFloat())
-        val drawW = (parkedSprite.width * scale).roundToInt().coerceAtLeast(1)
-        val drawH = (parkedSprite.height * scale).roundToInt().coerceAtLeast(1)
-        val rotDeg = SLOT_TILT_DEG * settleT + (blendedAngle + 90f) * (1f - settleT)
+        val startScale = 0.88f
+        val curScale = startScale + (1f - startScale) * settleT
+        val drawW = (targetLayout.drawW * curScale).roundToInt().coerceAtLeast(1)
+        val drawH = (targetLayout.drawH * curScale).roundToInt().coerceAtLeast(1)
+        val drawX = sampled.pos.x + (targetLayout.centerX - sampled.pos.x) * settleT
+        val drawY = sampled.pos.y + (targetLayout.centerY - sampled.pos.y) * settleT
+        val rotDeg = targetLayout.tiltDeg * settleT + (blendedAngle + 90f) * (1f - settleT)
         withTransform({
-          translate(sampled.pos.x, sampled.pos.y)
+          translate(drawX, drawY)
           rotate(rotDeg, pivot = Offset.Zero)
         }) {
           drawImage(
@@ -1784,7 +2173,7 @@ fun PlayfieldEffectsOverlay(
     }
 
     // 2. Jumping passengers (arcing fast and smoothly from track into parked bus open roof)
-    val jumpColWidth = w * 0.0405f
+    val jumpColWidth = w * 0.0445f
     for (jump in jumpingPassengers) {
       val sprite = assets.getPassengerSprite(jump.color) ?: continue
       val (sCols, sRows) = assets.getPassengerGrid(jump.color)
@@ -1797,8 +2186,7 @@ fun PlayfieldEffectsOverlay(
       val arcY = sin(p * PI).toFloat() * h * 0.065f
       val curX = sx + (ex - sx) * p
       val curY = sy + (ey - sy) * p - arcY
-      val scaleIn = (1.0f - p * 0.42f).coerceIn(0.45f, 1.1f)
-      val pose = directionPoseForTangent(ex - sx, ey - sy)
+      val scaleIn = (1.0f - p * 0.40f).coerceIn(0.48f, 1.1f)
 
       drawPassengerAsset(
         sprite = sprite,
@@ -1807,11 +2195,12 @@ fun PlayfieldEffectsOverlay(
         color = jump.color,
         alpha = (1f - (p - 0.86f).coerceAtLeast(0f) / 0.14f).coerceIn(0f, 1f),
         uniformScale = scaleIn,
-        pose = pose,
+        pose = POSE_LEVEL2_FRONT,
         beatPhase = p * 2f,
         sheetCols = sCols,
         sheetRows = sRows,
         isWalking = true,
+        compactSphericalChibi = true,
       )
     }
 

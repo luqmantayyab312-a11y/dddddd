@@ -195,9 +195,15 @@ data class LevelDefinition(
   val freeSlots: Int = 4,
   val isTutorial: Boolean = false,
   val tutorialHintText: String? = null,
+  val isOrthographicLot: Boolean = false,
 )
 
-fun vehicleLengthForCapacity(@Suppress("UNUSED_PARAMETER") capacity: Int): Float = 1.84f
+fun vehicleLengthForCapacity(capacity: Int): Float =
+  when {
+    capacity <= 16 -> 1.24f
+    capacity <= 24 -> 1.50f
+    else -> 1.72f
+  }
 
 const val DEPART_CLOSE_FRACTION = 0.26f / 0.96f
 
@@ -336,6 +342,7 @@ data class GameUiState(
   val levelNumber: Int = 1,
   val gridCols: Int = 5,
   val gridRows: Int = 5,
+  val isOrthographicLot: Boolean = false,
   val vehicles: List<VehicleEntity> = emptyList(),
   val tunnels: List<TunnelState> = emptyList(),
   val slots: List<WaitingSlotState> = emptyList(),

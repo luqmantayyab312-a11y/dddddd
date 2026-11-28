@@ -35,7 +35,8 @@ class AssetManager(context: Context) {
   private val androidAssets = context.applicationContext.assets
 
   private val busSprites = ConcurrentHashMap<Pair<VehicleColor, BusView>, ImageBitmap?>()
-  private val parkedBusSprites = ConcurrentHashMap<VehicleColor, ImageBitmap>()
+  private val parkedBusSprites = ConcurrentHashMap<Pair<VehicleColor, Int>, ImageBitmap>()
+  private val orthoBusSprites = ConcurrentHashMap<String, ImageBitmap>()
   private val baseGreenBusBitmaps = ConcurrentHashMap<BusView, Pair<Bitmap, IntArray>>()
 
   private val exhaustPuffSheet: ImageBitmap?
@@ -73,6 +74,11 @@ class AssetManager(context: Context) {
               val yellowBmp = Bitmap.createBitmap(strip.width, strip.height, Bitmap.Config.ARGB_8888)
               yellowBmp.setPixels(yellowPixels, 0, strip.width, 0, 0, strip.width, strip.height)
               passengerStrips[VehicleColor.YELLOW] = yellowBmp.asImageBitmap()
+
+              val cyanPixels = recolorGreenWalkSheetPixels(greenPixels, VehicleColor.CYAN)
+              val cyanBmp = Bitmap.createBitmap(strip.width, strip.height, Bitmap.Config.ARGB_8888)
+              cyanBmp.setPixels(cyanPixels, 0, strip.width, 0, 0, strip.width, strip.height)
+              passengerStrips[VehicleColor.CYAN] = cyanBmp.asImageBitmap()
             }
           }
         }
@@ -128,18 +134,20 @@ class AssetManager(context: Context) {
 
   fun getPassengerSprite(color: VehicleColor): ImageBitmap? = passengerStrips[color]
 
-  fun getParkedBusSprite(color: VehicleColor): ImageBitmap {
-    parkedBusSprites[color]?.let { return it }
+  fun getParkedBusSprite(color: VehicleColor, capacity: Int = 16): ImageBitmap {
+    val tier = IsoBusSpriteFactory.parkedBusTierForCapacity(capacity)
+    val key = color to tier
+    parkedBusSprites[key]?.let { return it }
     synchronized(recolorLock) {
-      parkedBusSprites[color]?.let { return it }
-      val rendered = IsoBusSpriteFactory.renderParkedBus(color)
-      parkedBusSprites[color] = rendered
+      parkedBusSprites[key]?.let { return it }
+      val rendered = IsoBusSpriteFactory.renderParkedBus(color, capacity)
+      parkedBusSprites[key] = rendered
       return rendered
     }
   }
 
-  fun getWaitingBayBusSprite(color: VehicleColor): ImageBitmap? {
-    return getParkedBusSprite(color)
+  fun getWaitingBayBusSprite(color: VehicleColor, capacity: Int = 16): ImageBitmap? {
+    return getParkedBusSprite(color, capacity)
   }
 
   fun getBusExitBlurSheet(color: VehicleColor): ImageBitmap? {
@@ -150,8 +158,8 @@ class AssetManager(context: Context) {
     return getBusSprite(color, BusView.ISO_2)
   }
 
-  fun getBusSunroofSheet(color: VehicleColor): ImageBitmap? {
-    return getWaitingBayBusSprite(color)
+  fun getBusSunroofSheet(color: VehicleColor, capacity: Int = 16): ImageBitmap? {
+    return getWaitingBayBusSprite(color, capacity)
   }
 
   fun getExhaustPuffSheet(): ImageBitmap? = exhaustPuffSheet
@@ -190,6 +198,32 @@ class AssetManager(context: Context) {
     return getBusSprite(color, preferred)
       ?: getBusSprite(color, BusView.ISO_2)
       ?: getBusSprite(color, BusView.TOP_REAR)
+  }
+
+  fun getOrthoBusSprite(
+    color: VehicleColor,
+    angleDeg: Float,
+    lengthInCells: Float,
+    widthInCells: Float = 0.84f,
+  ): ImageBitmap {
+    val normAngle = (((angleDeg % 360f) + 360f) % 360f)
+    val qAngle = ((normAngle / 5f).roundToInt() * 5) % 360
+    val qLen = (lengthInCells * 100f).roundToInt()
+    val qWid = (widthInCells * 100f).roundToInt()
+    val key = "${color.name}_${qAngle}_${qLen}_${qWid}"
+    orthoBusSprites[key]?.let { return it }
+    synchronized(recolorLock) {
+      orthoBusSprites[key]?.let { return it }
+      val rendered =
+        IsoBusSpriteFactory.renderOrthoBus(
+          busColor = color,
+          angleDeg = qAngle.toFloat(),
+          lengthInCells = qLen / 100f,
+          widthInCells = qWid / 100f,
+        )
+      orthoBusSprites[key] = rendered
+      return rendered
+    }
   }
 
   fun getArrowsStrip(): ImageBitmap? = arrowsStrip

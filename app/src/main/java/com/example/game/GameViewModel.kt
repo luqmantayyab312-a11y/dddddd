@@ -41,6 +41,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   private var statusBannerTimer = 0f
   private var introRingFillComplete = false
   private var armFeedLatched = false
+  private var armFeedPreferRight = false
   private var laneGeometry = LaneGeometry(411f, 915f)
 
   init {
@@ -167,6 +168,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     statusBannerTimer = 0f
     introRingFillComplete = true
     armFeedLatched = false
+    armFeedPreferRight = false
 
     val vehicles =
       levelDef.vehicles.map { spec ->
@@ -219,6 +221,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         levelNumber = levelDef.levelNumber,
         gridCols = levelDef.gridCols,
         gridRows = levelDef.gridRows,
+        isOrthographicLot = levelDef.isOrthographicLot,
         vehicles = vehicles,
         tunnels = tunnels,
         slots = slots,
@@ -255,20 +258,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val geom = laneGeometry
     val rowStep = geom.rowSpacingDp
     val rows = sequence.chunked(4)
-    val centerLoopOnly = levelNumber >= 2
     val maxRingRows = (geom.ringLenDp / rowStep).toInt().coerceAtLeast(12)
-    val ringRowCount = if (centerLoopOnly) rows.size else minOf(rows.size, maxRingRows)
+    val ringRowCount = minOf(rows.size, maxRingRows)
     val ringPitch = if (ringRowCount > 0) geom.ringLenDp / ringRowCount else rowStep
-    val overflowCount = if (centerLoopOnly) 0 else (rows.size - ringRowCount).coerceAtLeast(0)
-    // Level 1 queues overflow on LEFT_ARM; Level 2+ keeps all rows strictly inside the center rounded-oval loop.
-    val leftOverflowCount =
-      if (centerLoopOnly) 0
-      else overflowCount.coerceAtMost(48)
+    val overflowCount = (rows.size - ringRowCount).coerceAtLeast(0)
+    // Level 1 queues ALL overflow on LEFT_ARM only (RIGHT_ARM stays empty); Level 2+ splits BOTH arms evenly.
+    val splitBothArmsEvenly = levelNumber >= 2
+    val leftOverflowCount = if (levelNumber == 1) overflowCount else overflowCount.coerceAtMost(48)
     val leftHoldDist = (geom.leftArmLenDp - geom.armHoldStopOffsetDp).coerceAtLeast(0f)
     val rightHoldDist = (geom.rightArmLenDp - geom.armHoldStopOffsetDp).coerceAtLeast(0f)
 
     val result = ArrayList<ConveyorPassenger>(sequence.size)
     var qIdx = 0
+    var leftRank = 0
+    var rightRank = 0
 
     for (rowIdx in rows.indices) {
       val rowColors = rows[rowIdx]
@@ -278,6 +281,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // Evenly fill 100% of the center loop with zero seam gap at t = 0
             val d = geom.wrapRing(geom.boardingGateCenterDp - rowIdx * ringPitch)
             Triple(ConveyorSegment.RING, d, 0)
+          }
+          splitBothArmsEvenly -> {
+            val overflowIdx = rowIdx - ringRowCount
+            if (overflowIdx % 2 == 0) {
+              val d = leftHoldDist - (leftRank++) * rowStep
+              Triple(ConveyorSegment.LEFT_ARM, d, 0)
+            } else {
+              val d = rightHoldDist - (rightRank++) * rowStep
+              Triple(ConveyorSegment.RIGHT_ARM, d, 1)
+            }
           }
           rowIdx < ringRowCount + leftOverflowCount -> {
             val rank = rowIdx - ringRowCount
@@ -427,16 +440,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         VehicleStage.DEPARTING_FULL -> {
-          // Crisp roof close in slot (p <= DEPART_CLOSE_FRACTION), then fast pull-out & departure freeing the slot
+          // Keep sunroof open with all seated passengers inside; pull straight out first, then turn right & exit
           val p = (v.animProgress + dt / 0.78f).coerceAtMost(1f)
-          val closingRoof = (1f - p / DEPART_CLOSE_FRACTION).coerceIn(0f, 1f)
-          if (p >= DEPART_CLOSE_FRACTION) {
-            val sIdx = v.slotIndex
-            if (sIdx in slots.indices && slots[sIdx].occupantVehicleId == v.id) {
-              slots[sIdx] = slots[sIdx].copy(occupantVehicleId = null)
-            }
+          val sIdx = v.slotIndex
+          if (sIdx in slots.indices && slots[sIdx].occupantVehicleId == v.id) {
+            slots[sIdx] = slots[sIdx].copy(occupantVehicleId = null)
           }
-          v = v.copy(animProgress = p, roofOpenProgress = closingRoof)
+          v = v.copy(animProgress = p, roofOpenProgress = 1f)
           if (p >= 1f) {
             vehiclesToRemove.add(v.id)
           }
@@ -496,18 +506,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // 3. Advance conveyor passengers cleanly BY ROW (all 4 columns in a row stay strictly abreast)
     val geom = laneGeometry
-    val ringRowTotal =
-      if (geom.trackShape == TrackLoopShape.LEVEL2_ROUNDED_OVAL) {
-        passengers.asSequence().filter { it.segment == ConveyorSegment.RING }.map { it.rowGroupId }.distinct().count()
-      } else {
-        0
-      }
-    val rowStep =
-      if (geom.trackShape == TrackLoopShape.LEVEL2_ROUNDED_OVAL && ringRowTotal > 0) {
-        minOf(geom.rowSpacingDp, (geom.ringLenDp / (ringRowTotal + 1.5f)).coerceAtLeast(geom.rowSpacingDp * 0.72f))
-      } else {
-        geom.rowSpacingDp
-      }
+    val rowStep = geom.rowSpacingDp
     val maxRingRows = (geom.ringLenDp / rowStep).toInt().coerceAtLeast(12)
     val effectiveConveyorSpeed =
       if (state.isSpeedBoosted) conveyorSpeedDpPerSec * 3.0f else conveyorSpeedDpPerSec
@@ -550,12 +549,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var nextDist = geom.wrapRing(curRowDist + moveStep)
         if (step > 0) {
           val gapAhead = geom.forwardRingDistance(nextDist, prevRowMovedDist)
-          if (gapAhead > rowStep * 1.02f && gapAhead < geom.ringLenDp * 0.45f) {
-            val extra = ((gapAhead - rowStep) * 9.0f * dt).coerceAtMost(moveStep * 2.6f)
+          if (gapAhead > rowStep * 1.01f && gapAhead < geom.ringLenDp * 0.55f) {
+            val extra = ((gapAhead - rowStep) * 14.0f * dt).coerceAtMost(moveStep * 3.8f)
             nextDist = geom.wrapRing(nextDist + extra)
           }
           val postGap = geom.forwardRingDistance(nextDist, prevRowMovedDist)
-          if (postGap < rowStep * 0.98f) {
+          if (postGap < rowStep * 0.99f) {
             nextDist = geom.wrapRing(prevRowMovedDist - rowStep)
           }
         }
@@ -566,20 +565,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       }
     }
 
-    // 3b. Hold feeder arms cleanly outside ring curbs until room opens on the ring; drain LEFT_ARM before RIGHT_ARM
+    // 3b. Hold feeder arms cleanly outside ring curbs until room opens on the ring; drain LEFT_ARM before RIGHT_ARM on all levels
     var currentRingRowCount = ringByRow.size
     val leftArmHasRows = passengers.any { it.segment == ConveyorSegment.LEFT_ARM }
-    armFeedLatched = currentRingRowCount < maxRingRows
-    val ringOpenForArmFeed = armFeedLatched
 
-    fun advanceArm(seg: ConveyorSegment, armLen: Float, entryRingDist: Float, allowRingEntry: Boolean, allowAdvance: Boolean) {
+    fun advanceArm(seg: ConveyorSegment, armLen: Float, entryRingDist: Float, allowRingEntry: Boolean, allowAdvance: Boolean): Boolean {
       val armByRow = LinkedHashMap<Int, MutableList<Int>>()
       for (idx in passengers.indices) {
         if (passengers[idx].segment == seg) {
           armByRow.getOrPut(passengers[idx].rowGroupId) { mutableListOf() }.add(idx)
         }
       }
-      if (armByRow.isEmpty()) return
+      if (armByRow.isEmpty()) return false
 
       val sortedArmRows =
         armByRow.entries
@@ -591,7 +588,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       val holdStopDist = (armLen - geom.armHoldStopOffsetDp).coerceAtLeast(0f)
       val transitDist = (armLen - holdStopDist).coerceAtLeast(1f)
       if (!allowAdvance) {
-        // Freeze this arm completely in idle standing pose until permitted to move (RIGHT_ARM waits for LEFT_ARM)
+        // Freeze this arm completely in idle standing pose until LEFT_ARM is finished
         for ((_, _, rowIndices) in sortedArmRows) {
           for (idx in rowIndices) {
             if (passengers[idx].isWalking) {
@@ -599,37 +596,48 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
           }
         }
-        return
+        return false
       }
 
-      val entrySpeedMult = 1.65f
+      var enteredRing = false
+      val entrySpeedMult = 2.15f
+      var crossingCount = sortedArmRows.count { it.second > holdStopDist + 0.05f }
       var blockerDistOnArm = Float.MAX_VALUE
       for (rank in sortedArmRows.indices) {
         val (_, curDist, rowIndices) = sortedArmRows[rank]
-        val alreadyCrossing = rank == 0 && curDist > holdStopDist + 0.05f
+        val alreadyCrossing = curDist > holdStopDist + 0.05f
         val stepMultiplier = if (alreadyCrossing) entrySpeedMult else 1.0f
         var candidate = curDist + moveStep * stepMultiplier
         if (!alreadyCrossing && blockerDistOnArm < Float.MAX_VALUE) {
           val maxTarget = min(blockerDistOnArm - rowStep, holdStopDist)
           val gapAheadArm = (maxTarget - candidate).coerceAtLeast(0f)
           if (gapAheadArm > 0.02f) {
-            candidate += (gapAheadArm * 9.0f * dt).coerceAtMost(moveStep * 2.5f)
+            candidate += (gapAheadArm * 12.0f * dt).coerceAtMost(moveStep * 3.5f)
           }
         }
 
-        if (rank == 0 && candidate >= holdStopDist) {
+        var allowedPastHold = alreadyCrossing
+        if (candidate > holdStopDist) {
           if (alreadyCrossing) {
             if (candidate >= armLen) {
-              val ringStart = geom.wrapRing(entryRingDist + (candidate - armLen))
-              for (idx in rowIndices) {
-                passengers[idx] = passengers[idx].copy(segment = ConveyorSegment.RING, distDp = ringStart, isWalking = true)
+              if (currentRingRowCount < maxRingRows) {
+                val ringStart = geom.wrapRing(entryRingDist + (candidate - armLen))
+                for (idx in rowIndices) {
+                  passengers[idx] = passengers[idx].copy(segment = ConveyorSegment.RING, distDp = ringStart, isWalking = true)
+                }
+                currentRingRowCount++
+                crossingCount = (crossingCount - 1).coerceAtLeast(0)
+                enteredRing = true
+                blockerDistOnArm = armLen + (candidate - armLen)
+                continue
+              } else {
+                // Ring became full while crossing; hold cleanly outside ring curb
+                candidate = holdStopDist
+                allowedPastHold = false
               }
-              currentRingRowCount++
-              blockerDistOnArm = armLen + (candidate - armLen)
-              continue
             }
           } else {
-            val canEnterByCapacity = allowRingEntry && ringOpenForArmFeed && currentRingRowCount < maxRingRows
+            val canEnterByCapacity = allowRingEntry && (currentRingRowCount + crossingCount) < maxRingRows
             val ringDriftDuringEntry = transitDist / entrySpeedMult
             val ringClear =
               canEnterByCapacity &&
@@ -638,37 +646,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                   val arrivalDist = geom.wrapRing(other.distDp + ringDriftDuringEntry)
                   val arrBehind = geom.forwardRingDistance(arrivalDist, entryRingDist)
                   val arrAhead = geom.forwardRingDistance(entryRingDist, arrivalDist)
-                  arrBehind < rowStep * 0.90f || arrAhead < rowStep * 0.90f
+                  arrBehind < rowStep * 0.78f || arrAhead < rowStep * 0.78f
                 }
-            if (ringClear) {
+            val spacingFromCrossingOk = blockerDistOnArm == Float.MAX_VALUE || (blockerDistOnArm - holdStopDist) >= rowStep * 0.96f
+            if (ringClear && spacingFromCrossingOk) {
               candidate = holdStopDist + moveStep * entrySpeedMult
+              allowedPastHold = true
+              crossingCount++
               if (candidate >= armLen) {
                 val ringStart = geom.wrapRing(entryRingDist + (candidate - armLen))
                 for (idx in rowIndices) {
                   passengers[idx] = passengers[idx].copy(segment = ConveyorSegment.RING, distDp = ringStart, isWalking = true)
                 }
                 currentRingRowCount++
+                crossingCount = (crossingCount - 1).coerceAtLeast(0)
+                enteredRing = true
                 blockerDistOnArm = armLen + (candidate - armLen)
                 continue
               }
             } else {
               candidate = holdStopDist
+              allowedPastHold = false
             }
           }
         }
 
-        // Only rank == 0 when cleared may cross holdStopDist; all waiting rows behind stay strictly <= holdStopDist
         val maxAllowed =
-          if (rank == 0) blockerDistOnArm - rowStep
+          if (allowedPastHold) blockerDistOnArm - rowStep
           else min(blockerDistOnArm - rowStep, holdStopDist)
         val clamped = min(candidate, maxAllowed)
-        val moved = clamped > curDist + 0.001f
+        val moved = abs(clamped - curDist) > 0.001f && clamped > curDist + 0.001f
         for (idx in rowIndices) {
           passengers[idx] = passengers[idx].copy(distDp = clamped, isWalking = moved)
         }
         blockerDistOnArm = clamped
       }
+      return enteredRing
     }
+
+    // On ALL levels: drain LEFT_ARM 100% into the ring first; RIGHT_ARM stands still in queue until LEFT_ARM is empty.
     advanceArm(
       seg = ConveyorSegment.LEFT_ARM,
       armLen = geom.leftArmLenDp,
@@ -871,11 +887,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
           if (newBoarded >= bus.capacity) {
             soundEngine.playDing()
+            val sIdx = bus.slotIndex
+            if (sIdx in slots.indices && slots[sIdx].occupantVehicleId == bus.id) {
+              slots[sIdx] = slots[sIdx].copy(occupantVehicleId = null)
+            }
             vehicles[vIdx] =
               bus.copy(
                 boardedCount = newBoarded,
                 stage = VehicleStage.DEPARTING_FULL,
                 animProgress = 0f,
+                roofOpenProgress = 1f,
               )
             floats.add(
               FloatingText(
@@ -1084,7 +1105,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       val impactGx = tapped.x + tapped.direction.dx * impactAdvance
       val impactGy = tapped.y + tapped.direction.dy * impactAdvance
       val (impactNormX, impactNormY) =
-        isoGridToPlayfieldNorm(impactGx, impactGy, state.gridCols, state.gridRows)
+        isoGridToPlayfieldNorm(
+          impactGx,
+          impactGy,
+          state.gridCols,
+          state.gridRows,
+          state.isOrthographicLot,
+        )
 
       val collisionParticles = state.particles.toMutableList()
       spawnCollisionEffects(collisionParticles, impactNormX, impactNormY)
@@ -1122,7 +1149,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     if (freeSlotIndex < 0) {
       soundEngine.playBonk()
       statusBannerTimer = 1.6f
-      val (nx, ny) = isoGridToPlayfieldNorm(tapped.x, tapped.y, state.gridCols, state.gridRows)
+      val (nx, ny) =
+        isoGridToPlayfieldNorm(
+          tapped.x,
+          tapped.y,
+          state.gridCols,
+          state.gridRows,
+          state.isOrthographicLot,
+        )
       val fullBayParticles = state.particles.toMutableList()
       spawnCollisionEffects(fullBayParticles, nx, ny)
       val updated =
@@ -1160,13 +1194,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
       }
 
-    // Spawn dust puff particles at tapped isometric vehicle
+    // Spawn dust puff particles at tapped vehicle
     val newParticles = state.particles.toMutableList()
-    val du = tapped.x - state.gridCols * 0.5f
-    val dv = tapped.y - state.gridRows * 0.5f
-    val diamondSpan = (state.gridCols + state.gridRows).coerceAtLeast(4).toFloat()
-    val normX = (0.50f + ((du + dv) / diamondSpan) * 0.86f).coerceIn(0.06f, 0.94f)
-    val normY = (0.675f + ((-du + dv) / diamondSpan) * 0.32f).coerceIn(0.45f, 0.90f)
+    val (normX, normY) =
+      isoGridToPlayfieldNorm(
+        tapped.x,
+        tapped.y,
+        state.gridCols,
+        state.gridRows,
+        state.isOrthographicLot,
+      )
     repeat(6) {
       newParticles.add(
         Particle(
@@ -1208,6 +1245,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun confirmUnlockSlot(slotIndex: Int) {
     val state = _uiState.value
+    soundEngine.playClick()
     soundEngine.playUnlock()
     val updatedSlots =
       state.slots.mapIndexed { idx, s ->
@@ -1258,10 +1296,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val state = _uiState.value
     if (state.coins < type.costCoins) {
       soundEngine.playBonk()
-      _uiState.update { it.copy(shopNotice = "Not enough coins! Need ${type.costCoins} coins.") }
       return
     }
 
+    soundEngine.playClick()
     soundEngine.playDing()
     viewModelScope.launch {
       prefsRepo.adjustCoins(-type.costCoins)
@@ -1275,6 +1313,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun claimFreeBooster(type: BoosterType) {
+    soundEngine.playClick()
     soundEngine.playUnlock()
     viewModelScope.launch {
       when (type) {
@@ -1300,6 +1339,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       _uiState.update { it.copy(shopNotice = "Not enough coins! Need ${type.costCoins} coins.") }
       return
     }
+    soundEngine.playClick()
     soundEngine.playDing()
     viewModelScope.launch {
       prefsRepo.adjustCoins(-type.costCoins)
@@ -1466,7 +1506,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val inLot = state.vehicles.filter { it.stage == VehicleStage.IN_LOT }
         if (inLot.isEmpty()) return
 
-        val reshuffled = reshuffleSolvable(inLot, state.tunnels, state.gridCols, state.gridRows)
+        val reshuffled =
+          reshuffleSolvable(
+            inLot = inLot,
+            tunnels = state.tunnels,
+            cols = state.gridCols,
+            rows = state.gridRows,
+            isOrthographicLot = state.isOrthographicLot,
+          )
         val nonLot = state.vehicles.filter { it.stage != VehicleStage.IN_LOT }
         soundEngine.playWhoosh()
         viewModelScope.launch {
@@ -1515,7 +1562,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     tunnels: List<TunnelState>,
     cols: Int,
     rows: Int,
+    isOrthographicLot: Boolean = false,
   ): List<VehicleEntity> {
+    if (isOrthographicLot || inLot.any { it.direction.isDiagonal }) {
+      val rng = Random(System.nanoTime())
+      val byCap = inLot.groupBy { it.capacity }
+      val recoloredById = mutableMapOf<Int, VehicleColor>()
+      for ((_, group) in byCap) {
+        val colors = group.map { it.color }.shuffled(rng)
+        group.forEachIndexed { idx, v -> recoloredById[v.id] = colors[idx] }
+      }
+      return inLot.map { v -> v.copy(color = recoloredById[v.id] ?: v.color) }
+    }
+
     val dirs = listOf(Direction.UP, Direction.DOWN, Direction.LEFT, Direction.RIGHT)
 
     val positions = inLot.map { Pair(it.x, it.y) }
@@ -1594,6 +1653,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           }
         }
         updatedPassengers = mutablePass.mapIndexed { idx, p -> p.copy(queueIndex = idx) }
+        finalSlots =
+          updatedSlots.map { s ->
+            if (s.occupantVehicleId == freeCandidate.id) s.copy(occupantVehicleId = null) else s
+          }
         updatedVehicles =
           state.vehicles.map { v ->
             if (v.id == freeCandidate.id) {
@@ -1602,6 +1665,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 reservedCount = freeCandidate.capacity,
                 stage = VehicleStage.DEPARTING_FULL,
                 animProgress = 0f,
+                roofOpenProgress = 1f,
               )
             } else {
               v
@@ -1644,16 +1708,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun nextLevel() {
     val state = _uiState.value
+    soundEngine.playClick()
     if (state.levelNumber == 1 && state.outcome == GameOutcome.WON && !state.showBoardUnlockedPopup) {
       soundEngine.playUnlock()
       _uiState.update { it.copy(showBoardUnlockedPopup = true) }
     } else {
-      soundEngine.playClick()
       startLevel(state.levelNumber + 1)
     }
   }
 
   fun claimWinBonusAndNext(bonusCoins: Int = 400) {
+    soundEngine.playClick()
     soundEngine.playUnlock()
     val state = _uiState.value
     viewModelScope.launch { prefsRepo.adjustCoins(bonusCoins) }
@@ -1665,6 +1730,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun confirmBoardUnlockedAndStartNextLevel() {
+    soundEngine.playClick()
     soundEngine.playLockOpen()
     val currentBoard = _progress.value.boardBoosters
     if (currentBoard <= 0) {
@@ -1783,7 +1849,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setPassengerSizeScale(scale: Float) {
     val clamped = scale.coerceIn(0.65f, 1.50f)
-    laneGeometry = LaneGeometry(laneGeometry.widthDp, laneGeometry.heightDp, clamped)
+    laneGeometry = LaneGeometry(laneGeometry.widthDp, laneGeometry.heightDp, clamped, laneGeometry.trackShape)
     _uiState.update { it.copy(passengerSizeScale = clamped) }
     viewModelScope.launch { prefsRepo.setPassengerSizeScale(clamped) }
   }
@@ -1807,7 +1873,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun resetPassengerTuning() {
-    laneGeometry = LaneGeometry(laneGeometry.widthDp, laneGeometry.heightDp, 1.0f)
+    laneGeometry = LaneGeometry(laneGeometry.widthDp, laneGeometry.heightDp, 1.0f, laneGeometry.trackShape)
     _uiState.update {
       it.copy(
         passengerSizeScale = 1.0f,
@@ -1820,39 +1886,44 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun claimStarterPack() {
+    soundEngine.playClick()
     soundEngine.playUnlock()
     viewModelScope.launch { prefsRepo.claimStarterPack() }
     _uiState.update { it.copy(shopNotice = "Starter Pack claimed! +1000 coins & x2 boosters") }
   }
 
   fun unlockNoAds() {
+    soundEngine.playClick()
     soundEngine.playUnlock()
     viewModelScope.launch { prefsRepo.unlockNoAds() }
     _uiState.update { it.copy(shopNotice = "No Ads activated!") }
   }
 
   fun claimNoAdsPack() {
+    soundEngine.playClick()
     soundEngine.playUnlock()
     viewModelScope.launch { prefsRepo.claimNoAdsPack() }
     _uiState.update { it.copy(shopNotice = "No Ads Pack claimed! +1000 coins & x1 boosters") }
   }
 
   fun claimSmallPack() {
+    soundEngine.playClick()
     soundEngine.playUnlock()
     viewModelScope.launch { prefsRepo.claimSmallPack() }
     _uiState.update { it.copy(shopNotice = "Small Pack added! +5000 coins & x1 boosters") }
   }
 
   fun addBonusCoins(amount: Int) {
+    soundEngine.playClick()
     soundEngine.playUnlock()
     viewModelScope.launch { prefsRepo.adjustCoins(amount) }
     _uiState.update { it.copy(shopNotice = "+$amount coins added!") }
   }
 
   private fun slotNormalizedX(slotIndex: Int, @Suppress("UNUSED_PARAMETER") totalSlots: Int): Float {
-    val centers = floatArrayOf(0.1280f, 0.2370f, 0.3360f, 0.4350f, 0.5340f, 0.6335f, 0.7325f, 0.8315f)
+    val centers = floatArrayOf(0.1280f, 0.2370f, 0.3360f, 0.4350f, 0.5340f, 0.6340f, 0.7360f, 0.8400f)
     return if (slotIndex in centers.indices) centers[slotIndex]
-    else (0.1280f + slotIndex * 0.0990f).coerceIn(0.08f, 0.92f)
+    else (0.1280f + slotIndex * 0.1010f).coerceIn(0.08f, 0.92f)
   }
 
   private fun isoGridToPlayfieldNorm(
@@ -1860,11 +1931,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     gy: Float,
     gridCols: Int,
     gridRows: Int,
+    isOrthographicLot: Boolean = false,
   ): Pair<Float, Float> {
     val w = laneGeometry.widthDp.coerceAtLeast(320f)
     val h = laneGeometry.heightDp.coerceAtLeast(600f)
     val lotTop = h * 0.452f
     val lotH = h * 0.455f
+    val du = gx - gridCols * 0.5f
+    val dv = gy - gridRows * 0.5f
+    if (isOrthographicLot) {
+      val spanX = gridCols.toFloat().coerceAtLeast(4f)
+      val spanY = gridRows.toFloat().coerceAtLeast(4f)
+      val cellByW = (w * 0.80f) / spanX
+      val cellByH = (lotH * 0.84f) / spanY
+      val cellDp = min(cellByW, cellByH).coerceIn(14f, 44f)
+      val centerX = w * 0.495f
+      val centerY = lotTop + lotH * 0.515f
+      val sx = centerX + du * cellDp
+      val sy = centerY + dv * cellDp
+      return (sx / w).coerceIn(0.04f, 0.96f) to (sy / h).coerceIn(0.42f, 0.94f)
+    }
     val spanX = (gridCols * IsoProjection.UX + gridRows * IsoProjection.VX).coerceAtLeast(3.5f)
     val spanY = (gridCols * abs(IsoProjection.UY) + gridRows * IsoProjection.VY).coerceAtLeast(3.5f)
     val cellByW = (w * 0.88f) / spanX
@@ -1872,8 +1958,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val cellDp = min(cellByW, cellByH).coerceIn(18f, 44f)
     val centerX = w * 0.49f
     val centerY = lotTop + lotH * 0.49f
-    val du = gx - gridCols * 0.5f
-    val dv = gy - gridRows * 0.5f
     val sx = centerX + (du * IsoProjection.UX + dv * IsoProjection.VX) * cellDp
     val sy = centerY + (du * IsoProjection.UY + dv * IsoProjection.VY) * cellDp
     return (sx / w).coerceIn(0.04f, 0.96f) to (sy / h).coerceIn(0.42f, 0.94f)

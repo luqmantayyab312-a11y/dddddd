@@ -7,7 +7,7 @@ import kotlin.random.Random
 object LevelRepository {
 
   private const val BUSES_PER_LEVEL = 12
-  private const val BUS_CAPACITY = 24
+  private const val BUS_CAPACITY = 16
 
   @Suppress("unused")
   private var appAssets: AssetManager? = null
@@ -21,6 +21,12 @@ object LevelRepository {
     if (safeLevel == 1) {
       return buildLevel1DiamondClassic()
     }
+    if (safeLevel == 2) {
+      return buildLevel2TrafficJamClassic()
+    }
+    if (safeLevel == 3) {
+      return buildLevel3TrafficJamClassic()
+    }
     return generateTrafficJamLevel(safeLevel)
   }
 
@@ -29,13 +35,7 @@ object LevelRepository {
     return VehicleColor.busColors.take(colorCount)
   }
 
-  private fun freeSlotsForLevel(level: Int): Int {
-    return when {
-      level <= 4 -> 4
-      level <= 9 -> 3
-      else -> 2
-    }
-  }
+  private fun freeSlotsForLevel(@Suppress("UNUSED_PARAMETER") level: Int): Int = 4
 
   /**
    * Level 1 exact 14-bus isometric diamond layout matching the user's Level 1 reference video:
@@ -47,25 +47,25 @@ object LevelRepository {
   private fun buildLevel1DiamondClassic(): LevelDefinition {
     val specs =
       listOf(
-        // Top-right UP_LEFT pair + far-right YELLOW UP_LEFT
-        VehicleSpec(x = 5.0f, y = 1.0f, color = VehicleColor.BLUE, direction = Direction.UP, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 6.0f, y = 1.0f, color = VehicleColor.RED, direction = Direction.UP, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 7.5f, y = 4.0f, color = VehicleColor.YELLOW, direction = Direction.UP, capacity = BUS_CAPACITY),
+        // Top-right UP_LEFT pair (BLUE under tutorial hand + RED) + far-right YELLOW UP_LEFT
+        VehicleSpec(x = 4.45f, y = 1.15f, color = VehicleColor.BLUE, direction = Direction.UP, capacity = 40),
+        VehicleSpec(x = 5.45f, y = 1.15f, color = VehicleColor.RED, direction = Direction.UP, capacity = 40),
+        VehicleSpec(x = 7.22f, y = 3.65f, color = VehicleColor.YELLOW, direction = Direction.UP, capacity = 40),
         // Bottom-left DOWN_RIGHT buses
-        VehicleSpec(x = 0.5f, y = 3.0f, color = VehicleColor.YELLOW, direction = Direction.DOWN, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 1.5f, y = 5.0f, color = VehicleColor.BLUE, direction = Direction.DOWN, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 2.5f, y = 5.0f, color = VehicleColor.RED, direction = Direction.DOWN, capacity = BUS_CAPACITY),
+        VehicleSpec(x = 0.50f, y = 2.95f, color = VehicleColor.YELLOW, direction = Direction.DOWN, capacity = 40),
+        VehicleSpec(x = 1.50f, y = 4.95f, color = VehicleColor.BLUE, direction = Direction.DOWN, capacity = 40),
+        VehicleSpec(x = 2.50f, y = 4.95f, color = VehicleColor.RED, direction = Direction.DOWN, capacity = 40),
         // Left-middle DOWN_LEFT pair
-        VehicleSpec(x = 2.0f, y = 2.5f, color = VehicleColor.RED, direction = Direction.LEFT, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 2.0f, y = 3.5f, color = VehicleColor.BLUE, direction = Direction.LEFT, capacity = BUS_CAPACITY),
+        VehicleSpec(x = 1.95f, y = 2.45f, color = VehicleColor.RED, direction = Direction.LEFT, capacity = 40),
+        VehicleSpec(x = 1.95f, y = 3.45f, color = VehicleColor.BLUE, direction = Direction.LEFT, capacity = 40),
         // Center stack (2 UP_RIGHT + 2 DOWN_LEFT)
-        VehicleSpec(x = 3.0f, y = 1.5f, color = VehicleColor.YELLOW, direction = Direction.RIGHT, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 4.0f, y = 2.5f, color = VehicleColor.RED, direction = Direction.RIGHT, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 4.0f, y = 3.5f, color = VehicleColor.YELLOW, direction = Direction.LEFT, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 4.0f, y = 4.5f, color = VehicleColor.RED, direction = Direction.LEFT, capacity = BUS_CAPACITY),
-        // Right stack (RED DOWN_LEFT under hand + BLUE UP_RIGHT)
-        VehicleSpec(x = 6.0f, y = 3.5f, color = VehicleColor.RED, direction = Direction.LEFT, capacity = BUS_CAPACITY),
-        VehicleSpec(x = 6.0f, y = 4.5f, color = VehicleColor.BLUE, direction = Direction.RIGHT, capacity = BUS_CAPACITY),
+        VehicleSpec(x = 2.95f, y = 1.45f, color = VehicleColor.YELLOW, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 3.90f, y = 2.40f, color = VehicleColor.RED, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 3.90f, y = 3.40f, color = VehicleColor.YELLOW, direction = Direction.LEFT, capacity = 40),
+        VehicleSpec(x = 3.90f, y = 4.40f, color = VehicleColor.RED, direction = Direction.LEFT, capacity = 40),
+        // Right stack (RED DOWN_LEFT + BLUE UP_RIGHT)
+        VehicleSpec(x = 5.82f, y = 3.20f, color = VehicleColor.RED, direction = Direction.LEFT, capacity = 40),
+        VehicleSpec(x = 5.82f, y = 4.20f, color = VehicleColor.BLUE, direction = Direction.RIGHT, capacity = 40),
       )
 
     return assembleFromSpecs(
@@ -77,6 +77,160 @@ object LevelRepository {
       freeSlots = 4,
       isTutorial = true,
       tutorialHint = "Tap the clear bus to pick up matching passengers!",
+    )
+  }
+
+  /**
+   * Level 2 exact 36-bus orthographic layout matching the user's Level 2 reference image:
+   * - 10x10 screen-aligned grid with horizontal, vertical, and 45-degree diagonal buses
+   * - 3 bus sizes: Small = 16 passengers, Medium = 24 passengers, Big = 40 passengers
+   */
+  private fun buildLevel2TrafficJamClassic(): LevelDefinition {
+    val specs =
+      listOf(
+        // Left vertical column (4 buses facing DOWN)
+        VehicleSpec(x = 0.714f, y = 1.062f, color = VehicleColor.GREEN, direction = Direction.DOWN, capacity = 24),
+        VehicleSpec(x = 0.714f, y = 2.813f, color = VehicleColor.RED, direction = Direction.DOWN, capacity = 24),
+        VehicleSpec(x = 0.714f, y = 4.725f, color = VehicleColor.YELLOW, direction = Direction.DOWN, capacity = 24),
+        VehicleSpec(x = 0.667f, y = 7.000f, color = VehicleColor.GREEN, direction = Direction.DOWN, capacity = 24),
+        // Top horizontal row (4 buses facing RIGHT)
+        VehicleSpec(x = 2.167f, y = 0.625f, color = VehicleColor.RED, direction = Direction.RIGHT, capacity = 16),
+        VehicleSpec(x = 3.833f, y = 0.625f, color = VehicleColor.YELLOW, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 5.964f, y = 0.625f, color = VehicleColor.PURPLE, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 8.119f, y = 0.625f, color = VehicleColor.GREEN, direction = Direction.RIGHT, capacity = 16),
+        // Bottom horizontal row (4 buses facing RIGHT)
+        VehicleSpec(x = 1.048f, y = 8.812f, color = VehicleColor.PURPLE, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 3.321f, y = 8.812f, color = VehicleColor.WHITE, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 5.536f, y = 8.812f, color = VehicleColor.PURPLE, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 7.690f, y = 8.812f, color = VehicleColor.RED, direction = Direction.RIGHT, capacity = 40),
+        // Right vertical column (3 buses facing UP)
+        VehicleSpec(x = 9.500f, y = 4.562f, color = VehicleColor.RED, direction = Direction.UP, capacity = 16),
+        VehicleSpec(x = 9.429f, y = 6.175f, color = VehicleColor.GREEN, direction = Direction.UP, capacity = 16),
+        VehicleSpec(x = 9.417f, y = 8.188f, color = VehicleColor.BLUE, direction = Direction.UP, capacity = 24),
+        // Center spine (White UP, Yellow RIGHT)
+        VehicleSpec(x = 5.262f, y = 3.850f, color = VehicleColor.WHITE, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 5.333f, y = 5.062f, color = VehicleColor.YELLOW, direction = Direction.RIGHT, capacity = 40),
+        // Upper-left diagonal cluster (4 buses facing DOWN_LEFT)
+        VehicleSpec(x = 2.202f, y = 1.850f, color = VehicleColor.RED, direction = Direction.DOWN_LEFT, capacity = 16),
+        VehicleSpec(x = 2.143f, y = 3.125f, color = VehicleColor.BLUE, direction = Direction.DOWN_LEFT, capacity = 16),
+        VehicleSpec(x = 3.833f, y = 2.188f, color = VehicleColor.YELLOW, direction = Direction.DOWN_LEFT, capacity = 40),
+        VehicleSpec(x = 3.833f, y = 3.500f, color = VehicleColor.GREEN, direction = Direction.DOWN_LEFT, capacity = 16),
+        // Mid-left diagonal (Yellow DOWN_LEFT)
+        VehicleSpec(x = 2.167f, y = 4.700f, color = VehicleColor.YELLOW, direction = Direction.DOWN_LEFT, capacity = 24),
+        // Lower-left diagonal cluster (5 buses)
+        VehicleSpec(x = 2.202f, y = 6.375f, color = VehicleColor.BLUE, direction = Direction.UP_LEFT, capacity = 16),
+        VehicleSpec(x = 3.512f, y = 6.188f, color = VehicleColor.GREEN, direction = Direction.UP_LEFT, capacity = 24),
+        VehicleSpec(x = 2.202f, y = 7.562f, color = VehicleColor.RED, direction = Direction.UP_LEFT, capacity = 16),
+        VehicleSpec(x = 3.548f, y = 7.425f, color = VehicleColor.BROWN, direction = Direction.UP_LEFT, capacity = 24),
+        VehicleSpec(x = 4.857f, y = 6.650f, color = VehicleColor.RED, direction = Direction.UP_RIGHT, capacity = 24),
+        // Upper-right diagonal cluster (4 buses)
+        VehicleSpec(x = 6.488f, y = 2.025f, color = VehicleColor.GREEN, direction = Direction.DOWN_RIGHT, capacity = 40),
+        VehicleSpec(x = 7.976f, y = 1.975f, color = VehicleColor.RED, direction = Direction.DOWN_RIGHT, capacity = 24),
+        VehicleSpec(x = 7.917f, y = 3.325f, color = VehicleColor.YELLOW, direction = Direction.DOWN_RIGHT, capacity = 16),
+        VehicleSpec(x = 6.571f, y = 3.525f, color = VehicleColor.BLUE, direction = Direction.DOWN_LEFT, capacity = 16),
+        // Lower-right diagonal cluster (5 buses)
+        VehicleSpec(x = 8.036f, y = 4.850f, color = VehicleColor.GREEN, direction = Direction.UP_RIGHT, capacity = 24),
+        VehicleSpec(x = 7.119f, y = 6.438f, color = VehicleColor.YELLOW, direction = Direction.UP_LEFT, capacity = 40),
+        VehicleSpec(x = 8.238f, y = 6.375f, color = VehicleColor.RED, direction = Direction.UP_LEFT, capacity = 16),
+        VehicleSpec(x = 6.429f, y = 7.675f, color = VehicleColor.GREEN, direction = Direction.UP_RIGHT, capacity = 24),
+        VehicleSpec(x = 7.833f, y = 7.725f, color = VehicleColor.BLUE, direction = Direction.UP_RIGHT, capacity = 16),
+      )
+
+    return assembleFromSpecs(
+      level = 2,
+      cols = 10,
+      rows = 10,
+      vehicles = specs,
+      conveyorSpeed = 40f,
+      freeSlots = 4,
+      isTutorial = false,
+      tutorialHint = null,
+      isOrthographicLot = true,
+    )
+  }
+
+  /**
+   * Level 3 exact 53-bus orthographic layout matching the user's Level 3 reference image:
+   * - 11x11 screen-aligned grid with horizontal & vertical buses in exact positions, colors, directions, and sizes.
+   */
+  private fun buildLevel3TrafficJamClassic(): LevelDefinition {
+    val specs =
+      listOf(
+        // Topmost single bus
+        VehicleSpec(x = 5.44f, y = 0.86f, color = VehicleColor.YELLOW, direction = Direction.LEFT, capacity = 16),
+        // Upper-left horizontal stack
+        VehicleSpec(x = 3.74f, y = 1.66f, color = VehicleColor.RED, direction = Direction.LEFT, capacity = 24),
+        VehicleSpec(x = 2.18f, y = 2.52f, color = VehicleColor.GREEN, direction = Direction.LEFT, capacity = 24),
+        VehicleSpec(x = 3.74f, y = 2.52f, color = VehicleColor.GREEN, direction = Direction.LEFT, capacity = 24),
+        VehicleSpec(x = 2.07f, y = 3.38f, color = VehicleColor.CYAN, direction = Direction.LEFT, capacity = 40),
+        VehicleSpec(x = 3.74f, y = 3.38f, color = VehicleColor.ORANGE, direction = Direction.LEFT, capacity = 24),
+        // Upper-center 4 vertical UP buses
+        VehicleSpec(x = 5.02f, y = 2.48f, color = VehicleColor.YELLOW, direction = Direction.UP, capacity = 40),
+        VehicleSpec(x = 5.86f, y = 2.48f, color = VehicleColor.YELLOW, direction = Direction.UP, capacity = 40),
+        VehicleSpec(x = 6.72f, y = 2.12f, color = VehicleColor.YELLOW, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 7.56f, y = 2.12f, color = VehicleColor.BLUE, direction = Direction.UP, capacity = 24),
+        // Upper-right cluster
+        VehicleSpec(x = 8.80f, y = 1.48f, color = VehicleColor.BLUE, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 8.80f, y = 2.34f, color = VehicleColor.GREEN, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 7.14f, y = 3.34f, color = VehicleColor.BLUE, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 8.80f, y = 3.20f, color = VehicleColor.GREEN, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 10.04f, y = 3.74f, color = VehicleColor.RED, direction = Direction.UP, capacity = 24),
+        // Mid-left stack + bridge to center
+        VehicleSpec(x = 1.28f, y = 4.26f, color = VehicleColor.GREEN, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 1.28f, y = 5.12f, color = VehicleColor.YELLOW, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 1.22f, y = 5.92f, color = VehicleColor.WHITE, direction = Direction.LEFT, capacity = 24),
+        VehicleSpec(x = 2.78f, y = 5.92f, color = VehicleColor.GREEN, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 3.98f, y = 6.26f, color = VehicleColor.WHITE, direction = Direction.UP, capacity = 24),
+        // Mid-center 5 vertical UP buses
+        VehicleSpec(x = 2.50f, y = 4.64f, color = VehicleColor.RED, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 3.34f, y = 4.64f, color = VehicleColor.WHITE, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 4.18f, y = 4.64f, color = VehicleColor.BLUE, direction = Direction.UP, capacity = 16),
+        VehicleSpec(x = 5.02f, y = 4.30f, color = VehicleColor.PURPLE, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 5.86f, y = 4.30f, color = VehicleColor.RED, direction = Direction.UP, capacity = 24),
+        // Mid-right cluster
+        VehicleSpec(x = 7.20f, y = 4.22f, color = VehicleColor.WHITE, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 8.84f, y = 4.22f, color = VehicleColor.GREEN, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 6.76f, y = 5.44f, color = VehicleColor.GREEN, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 8.10f, y = 5.10f, color = VehicleColor.PURPLE, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 9.74f, y = 5.10f, color = VehicleColor.GREEN, direction = Direction.RIGHT, capacity = 16),
+        VehicleSpec(x = 5.37f, y = 5.84f, color = VehicleColor.CYAN, direction = Direction.RIGHT, capacity = 40),
+        VehicleSpec(x = 9.74f, y = 5.96f, color = VehicleColor.GREEN, direction = Direction.RIGHT, capacity = 16),
+        // Lower-left cluster
+        VehicleSpec(x = 1.00f, y = 7.20f, color = VehicleColor.ORANGE, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 1.44f, y = 8.76f, color = VehicleColor.YELLOW, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 2.24f, y = 6.86f, color = VehicleColor.CYAN, direction = Direction.LEFT, capacity = 24),
+        VehicleSpec(x = 2.30f, y = 8.04f, color = VehicleColor.BLUE, direction = Direction.DOWN, capacity = 24),
+        VehicleSpec(x = 3.54f, y = 7.72f, color = VehicleColor.PURPLE, direction = Direction.LEFT, capacity = 24),
+        VehicleSpec(x = 3.54f, y = 8.58f, color = VehicleColor.BLUE, direction = Direction.LEFT, capacity = 24),
+        VehicleSpec(x = 3.43f, y = 9.46f, color = VehicleColor.WHITE, direction = Direction.LEFT, capacity = 40),
+        // Lower-center cluster
+        VehicleSpec(x = 4.78f, y = 7.12f, color = VehicleColor.RED, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 4.78f, y = 8.84f, color = VehicleColor.CYAN, direction = Direction.DOWN, capacity = 24),
+        VehicleSpec(x = 5.64f, y = 8.84f, color = VehicleColor.YELLOW, direction = Direction.UP, capacity = 24),
+        // Lower-right cluster
+        VehicleSpec(x = 6.14f, y = 6.74f, color = VehicleColor.YELLOW, direction = Direction.LEFT, capacity = 40),
+        VehicleSpec(x = 7.62f, y = 6.40f, color = VehicleColor.CYAN, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 8.48f, y = 6.40f, color = VehicleColor.BLUE, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 9.34f, y = 7.20f, color = VehicleColor.CYAN, direction = Direction.UP, capacity = 24),
+        VehicleSpec(x = 6.14f, y = 7.62f, color = VehicleColor.YELLOW, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 7.80f, y = 7.62f, color = VehicleColor.BLUE, direction = Direction.RIGHT, capacity = 24),
+        VehicleSpec(x = 7.00f, y = 8.50f, color = VehicleColor.RED, direction = Direction.LEFT, capacity = 40),
+        VehicleSpec(x = 6.56f, y = 9.72f, color = VehicleColor.YELLOW, direction = Direction.DOWN, capacity = 24),
+        VehicleSpec(x = 7.42f, y = 9.72f, color = VehicleColor.GREEN, direction = Direction.DOWN, capacity = 24),
+        VehicleSpec(x = 8.48f, y = 9.24f, color = VehicleColor.BLUE, direction = Direction.DOWN, capacity = 24),
+        VehicleSpec(x = 9.34f, y = 8.86f, color = VehicleColor.CYAN, direction = Direction.DOWN, capacity = 24),
+      )
+
+    return assembleFromSpecs(
+      level = 3,
+      cols = 11,
+      rows = 11,
+      vehicles = specs,
+      conveyorSpeed = 40f,
+      freeSlots = 4,
+      isTutorial = false,
+      tutorialHint = null,
+      isOrthographicLot = true,
     )
   }
 
@@ -136,6 +290,12 @@ object LevelRepository {
 
       for (busIdx in 0 until BUSES_PER_LEVEL) {
         val color = levelColors[busIdx]
+        val busCapacity =
+          when (busIdx % 3) {
+            0 -> 40
+            1 -> 24
+            else -> 16
+          }
         val samplePool = allCandidates.shuffled(rng).take(160)
 
         var bestCand: PlacementCandidate? = null
@@ -150,7 +310,7 @@ object LevelRepository {
               id = nextId,
               color = color,
               direction = cand.dir,
-              capacity = BUS_CAPACITY,
+              capacity = busCapacity,
               x = cand.cx,
               y = cand.cy,
             )
@@ -181,7 +341,7 @@ object LevelRepository {
             y = bestEntity.y,
             color = bestEntity.color,
             direction = bestEntity.direction,
-            capacity = BUS_CAPACITY,
+            capacity = busCapacity,
           )
         )
         nextId++
@@ -285,6 +445,7 @@ object LevelRepository {
     freeSlots: Int = 4,
     isTutorial: Boolean = false,
     tutorialHint: String? = null,
+    isOrthographicLot: Boolean = false,
   ): LevelDefinition {
     val exitOrder = computeExitOrder(vehicles, cols, rows)
     val passengerSequence = mutableListOf<VehicleColor>()
@@ -321,6 +482,7 @@ object LevelRepository {
       freeSlots = freeSlots,
       isTutorial = isTutorial,
       tutorialHintText = tutorialHint,
+      isOrthographicLot = isOrthographicLot,
     )
   }
 

@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -102,6 +101,7 @@ import com.example.ui.components.WaitingSlotsRow
 import com.example.ui.components.WinLevelDialog
 import com.example.ui.theme.FredokaFontFamily
 import com.example.ui.theme.GoldCoin
+import com.example.ui.theme.LilitaOneFontFamily
 
 @Composable
 fun GameScreen(
@@ -197,13 +197,12 @@ fun GameScreen(
         contentScale = ContentScale.FillBounds,
         modifier = Modifier.fillMaxSize(),
       )
-      if (!isLevel2Plus) {
-        AnimatedRoadBeltDashes(
-          isPlaying = uiState.outcome == GameOutcome.PLAYING,
-          isSpeedBoosted = isSpeedBoosted,
-          modifier = Modifier.fillMaxSize(),
-        )
-      }
+      AnimatedRoadBeltDashes(
+        isPlaying = uiState.outcome == GameOutcome.PLAYING,
+        isSpeedBoosted = isSpeedBoosted,
+        isLevel2Plus = isLevel2Plus,
+        modifier = Modifier.fillMaxSize(),
+      )
     }
 
     ConveyorTrackView(
@@ -239,6 +238,7 @@ fun GameScreen(
       tunnels = uiState.tunnels,
       tutorialVehicleId = uiState.tutorialVehicleId,
       onLotTap = { gx, gy -> viewModel.onLotTap(gx, gy) },
+      isOrthographicLot = uiState.isOrthographicLot,
       modifier =
         Modifier
           .align(Alignment.TopCenter)
@@ -255,6 +255,7 @@ fun GameScreen(
       particles = uiState.particles,
       floatingTexts = uiState.floatingTexts,
       totalSlots = uiState.slots.size,
+      isOrthographicLot = uiState.isOrthographicLot,
       modifier = Modifier.fillMaxSize(),
     )
 
@@ -319,23 +320,42 @@ fun GameScreen(
             modifier = Modifier.fillMaxSize(),
           )
           val levelText = "Level ${uiState.levelNumber}"
+          val sizeFactor =
+            when {
+              uiState.levelNumber >= 100 -> 0.45f
+              uiState.levelNumber >= 10 -> 0.51f
+              else -> 0.56f
+            }
           val levelTextStyle =
             MaterialTheme.typography.titleMedium.copy(
-              fontFamily = FredokaFontFamily,
-              fontSize = 14.5.sp,
-              fontWeight = FontWeight.ExtraBold,
+              fontFamily = LilitaOneFontFamily,
+              fontSize = (levelH.value * sizeFactor).coerceIn(15f, 26f).sp,
+              fontWeight = FontWeight.Normal,
+              letterSpacing = 0.2.sp,
             )
           Text(
             text = levelText,
-            style = levelTextStyle.copy(drawStyle = Stroke(width = 5.5f, join = StrokeJoin.Round)),
-            color = Color(0xFF04145C),
+            style = levelTextStyle.copy(drawStyle = Stroke(width = 7.5f, join = StrokeJoin.Round)),
+            color = Color(0xFF020F47),
             maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.offset(y = 1.dp),
+          )
+          Text(
+            text = levelText,
+            style = levelTextStyle.copy(drawStyle = Stroke(width = 6.5f, join = StrokeJoin.Round)),
+            color = Color(0xFF051C70),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.offset(y = (-0.5).dp),
           )
           Text(
             text = levelText,
             style = levelTextStyle,
             color = Color.White,
             maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.offset(y = (-0.5).dp),
           )
         }
       }
@@ -530,7 +550,7 @@ private fun UnlockedBoardBoosterButton(
   Box(
     modifier =
       Modifier
-        .size(76.dp)
+        .size(58.dp)
         .scale(pressScale)
         .clickable(interactionSource = interaction, indication = null, onClick = onClick)
         .testTag("booster_board_button"),
@@ -540,14 +560,14 @@ private fun UnlockedBoardBoosterButton(
     Box(
       modifier =
         Modifier
-          .size(66.dp)
-          .clip(RoundedCornerShape(18.dp))
+          .size(54.dp)
+          .clip(RoundedCornerShape(14.dp))
           .background(
             Brush.verticalGradient(
               colors = listOf(Color(0xFFFFB21A), Color(0xFFF36F00)),
             )
           )
-          .border(2.5.dp, Color.White, RoundedCornerShape(18.dp)),
+          .border(2.dp, Color.White, RoundedCornerShape(14.dp)),
       contentAlignment = Alignment.Center,
     ) {
       Image(
@@ -560,7 +580,7 @@ private fun UnlockedBoardBoosterButton(
 
     // Green count badge when owned, or glossy red '+' badge when count is 0
     Box(
-      modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp).size(24.dp),
+      modifier = Modifier.align(Alignment.BottomEnd).size(21.dp),
       contentAlignment = Alignment.Center,
     ) {
       if (ownedCount == 1) {
@@ -580,12 +600,12 @@ private fun UnlockedBoardBoosterButton(
         val countStyle =
           MaterialTheme.typography.labelLarge.copy(
             fontFamily = FredokaFontFamily,
-            fontSize = if (ownedCount >= 10) 11.sp else 14.sp,
+            fontSize = if (ownedCount >= 10) 9.sp else 12.sp,
             fontWeight = FontWeight.ExtraBold,
           )
         Text(
           text = ownedCount.toString(),
-          style = countStyle.copy(drawStyle = Stroke(width = 5f, join = StrokeJoin.Round)),
+          style = countStyle.copy(drawStyle = Stroke(width = 4f, join = StrokeJoin.Round)),
           color = Color(0xFF0D3E00),
           maxLines = 1,
         )
@@ -596,28 +616,12 @@ private fun UnlockedBoardBoosterButton(
           maxLines = 1,
         )
       } else {
-        Box(
-          modifier =
-            Modifier
-              .fillMaxSize()
-              .clip(CircleShape)
-              .background(
-                Brush.verticalGradient(colors = listOf(Color(0xFFFF5252), Color(0xFFC60000)))
-              )
-              .border(2.dp, Color.White, CircleShape),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = "+",
-            style =
-              MaterialTheme.typography.labelLarge.copy(
-                fontFamily = FredokaFontFamily,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold,
-              ),
-            color = Color.White,
-          )
-        }
+        Image(
+          painter = painterResource(id = R.drawable.badge_booster_red_plus),
+          contentDescription = "Get more Board boosters",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize(),
+        )
       }
     }
 
@@ -634,10 +638,10 @@ private fun UnlockedBoardBoosterButton(
           color = GoldCoin.copy(alpha = 0.85f - 0.42f * handBob),
           radius = size.minDimension * (0.48f + 0.10f * handBob),
           center = center,
-          style = Stroke(width = 4.dp.toPx()),
+          style = Stroke(width = 3.5.dp.toPx()),
         )
 
-        val handW = 54.dp.toPx()
+        val handW = 44.dp.toPx()
         val handH = handW * (handBitmap.height.toFloat() / handBitmap.width.toFloat())
         val hoverOffsetX = (10f - 8f * handBob).dp.toPx()
         val hoverOffsetY = (-6f + 8f * handBob).dp.toPx()
@@ -674,7 +678,7 @@ private fun LockedBoosterButton(
   Box(
     modifier =
       Modifier
-        .size(76.dp)
+        .size(56.dp)
         .testTag(testTag),
     contentAlignment = Alignment.Center,
   ) {
@@ -770,6 +774,7 @@ private fun ImageBoosterButton(
 private fun AnimatedRoadBeltDashes(
   isPlaying: Boolean,
   isSpeedBoosted: Boolean,
+  isLevel2Plus: Boolean,
   modifier: Modifier = Modifier,
 ) {
   var beltOffsetDp by remember { mutableFloatStateOf(0f) }
@@ -803,6 +808,27 @@ private fun AnimatedRoadBeltDashes(
   val rightCtrlNorm = remember(leftCtrlNorm) {
     leftCtrlNorm.map { (nx, ny) -> (1f - nx) to ny }
   }
+  // Level 2 center oval centerline normalized to the 0.320f top road box (CLOCKWISE)
+  val level2RingCtrlNorm = remember {
+    listOf(
+      0.2165f to (0.2350f / 0.320f),
+      0.2470f to (0.2042f / 0.320f),
+      0.3100f to (0.1930f / 0.320f),
+      0.4100f to (0.1876f / 0.320f),
+      0.5000f to (0.1868f / 0.320f),
+      0.5900f to (0.1876f / 0.320f),
+      0.6900f to (0.1930f / 0.320f),
+      0.7530f to (0.2042f / 0.320f),
+      0.7835f to (0.2350f / 0.320f),
+      0.7530f to (0.2645f / 0.320f),
+      0.6900f to (0.2762f / 0.320f),
+      0.5900f to (0.2816f / 0.320f),
+      0.5000f to (0.2822f / 0.320f),
+      0.4100f to (0.2816f / 0.320f),
+      0.3100f to (0.2762f / 0.320f),
+      0.2470f to (0.2645f / 0.320f),
+    )
+  }
 
   val pathCache = remember { RoadDashPathCache() }
 
@@ -811,30 +837,36 @@ private fun AnimatedRoadBeltDashes(
     val h = size.height
     if (w <= 1f || h <= 1f) return@Canvas
 
-    if (pathCache.width != w || pathCache.height != h) {
-      val cx = 0.500f * w
-      val cy = 0.6404f * h
-      val rx = 0.2330f * w
-      val ry = 0.2418f * h
-
+    if (pathCache.width != w || pathCache.height != h || pathCache.isLevel2Plus != isLevel2Plus) {
       val ring =
-        Path().apply {
-          val steps = 144
-          for (i in 0 until steps) {
-            val theta = (2.0 * PI * i) / steps
-            val px = cx + rx * cos(theta).toFloat()
-            val py = cy + ry * sin(theta).toFloat()
-            if (i == 0) moveTo(px, py) else lineTo(px, py)
+        if (isLevel2Plus) {
+          buildClosedRoadRingDashPath(level2RingCtrlNorm, w, h)
+        } else {
+          val cx = 0.500f * w
+          val cy = 0.6404f * h
+          val rx = 0.2330f * w
+          val ry = 0.2418f * h
+          Path().apply {
+            val steps = 144
+            for (i in 0 until steps) {
+              val theta = (2.0 * PI * i) / steps
+              val px = cx + rx * cos(theta).toFloat()
+              val py = cy + ry * sin(theta).toFloat()
+              if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
           }
-          close()
         }
       val ringMeasure = PathMeasure().apply { setPath(ring, true) }
       pathCache.width = w
       pathCache.height = h
+      pathCache.isLevel2Plus = isLevel2Plus
       pathCache.ringPath = ring
       pathCache.ringLenPx = ringMeasure.length
-      pathCache.leftArmPath = buildRoadArmDashPath(leftCtrlNorm, w, h)
-      pathCache.rightArmPath = buildRoadArmDashPath(rightCtrlNorm, w, h)
+      if (!isLevel2Plus) {
+        pathCache.leftArmPath = buildRoadArmDashPath(leftCtrlNorm, w, h)
+        pathCache.rightArmPath = buildRoadArmDashPath(rightCtrlNorm, w, h)
+      }
     }
 
     val ringLenPx = pathCache.ringLenPx
@@ -847,7 +879,7 @@ private fun AnimatedRoadBeltDashes(
     val gapPx = (exactPeriodPx - dashPx).coerceAtLeast(1f)
     val phasePx = -(beltOffsetDp.dp.toPx() % exactPeriodPx)
 
-    val strokeWidthPx = 2.8.dp.toPx()
+    val strokeWidthPx = (if (isLevel2Plus) 3.0f else 2.8f).dp.toPx()
     val dashIntervals = floatArrayOf(dashPx, gapPx)
     val ringDashStroke =
       Stroke(
@@ -856,30 +888,100 @@ private fun AnimatedRoadBeltDashes(
         join = StrokeJoin.Round,
         pathEffect = PathEffect.dashPathEffect(dashIntervals, phasePx),
       )
-    val staticArmDashStroke =
-      Stroke(
-        width = strokeWidthPx,
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round,
-        pathEffect = PathEffect.dashPathEffect(dashIntervals, 0f),
-      )
-    val dashColor = Color(0xFF7D85B2).copy(alpha = 0.92f)
 
-    // Clockwise rotating center oval dashes only
-    drawPath(path = pathCache.ringPath, color = dashColor, style = ringDashStroke)
-    // Left and right feeder arm dashes remain stationary
-    drawPath(path = pathCache.leftArmPath, color = dashColor, style = staticArmDashStroke)
-    drawPath(path = pathCache.rightArmPath, color = dashColor, style = staticArmDashStroke)
+    if (isLevel2Plus) {
+      // Mask out the static dashes baked into the Level 2 center oval so only the rotating dashes show
+      val asphaltCoverBrush =
+        Brush.verticalGradient(
+          colors = listOf(Color(0xFF374768), Color(0xFF334263), Color(0xFF2F3D5E)),
+          startY = h * 0.56f,
+          endY = h * 0.90f,
+        )
+      drawPath(
+        path = pathCache.ringPath,
+        brush = asphaltCoverBrush,
+        style = Stroke(width = 7.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+      )
+      drawPath(
+        path = pathCache.ringPath,
+        color = Color(0xFF7E8BB3).copy(alpha = 0.94f),
+        style = ringDashStroke,
+      )
+    } else {
+      val staticArmDashStroke =
+        Stroke(
+          width = strokeWidthPx,
+          cap = StrokeCap.Round,
+          join = StrokeJoin.Round,
+          pathEffect = PathEffect.dashPathEffect(dashIntervals, 0f),
+        )
+      val dashColor = Color(0xFF7D85B2).copy(alpha = 0.92f)
+
+      // Clockwise rotating center oval dashes only
+      drawPath(path = pathCache.ringPath, color = dashColor, style = ringDashStroke)
+      // Left and right feeder arm dashes remain stationary
+      drawPath(path = pathCache.leftArmPath, color = dashColor, style = staticArmDashStroke)
+      drawPath(path = pathCache.rightArmPath, color = dashColor, style = staticArmDashStroke)
+    }
   }
 }
 
 private class RoadDashPathCache {
   var width: Float = -1f
   var height: Float = -1f
+  var isLevel2Plus: Boolean = false
   var ringLenPx: Float = 0f
   var ringPath: Path = Path()
   var leftArmPath: Path = Path()
   var rightArmPath: Path = Path()
+}
+
+private fun buildClosedRoadRingDashPath(
+  ctrlNorm: List<Pair<Float, Float>>,
+  widthPx: Float,
+  heightPx: Float,
+): Path {
+  val n = ctrlNorm.size
+  val stepsPerSeg = 14
+  return Path().apply {
+    var first = true
+    for (i in 0 until n) {
+      val p0 = ctrlNorm[(i - 1 + n) % n]
+      val p1 = ctrlNorm[i]
+      val p2 = ctrlNorm[(i + 1) % n]
+      val p3 = ctrlNorm[(i + 2) % n]
+      for (s in 0 until stepsPerSeg) {
+        val t = s.toFloat() / stepsPerSeg
+        val t2 = t * t
+        val t3 = t2 * t
+        val nx =
+          0.5f *
+            (
+              (2f * p1.first) +
+                (-p0.first + p2.first) * t +
+                (2f * p0.first - 5f * p1.first + 4f * p2.first - p3.first) * t2 +
+                (-p0.first + 3f * p1.first - 3f * p2.first + p3.first) * t3
+            )
+        val ny =
+          0.5f *
+            (
+              (2f * p1.second) +
+                (-p0.second + p2.second) * t +
+                (2f * p0.second - 5f * p1.second + 4f * p2.second - p3.second) * t2 +
+                (-p0.second + 3f * p1.second - 3f * p2.second + p3.second) * t3
+            )
+        val px = nx * widthPx
+        val py = ny * heightPx
+        if (first) {
+          moveTo(px, py)
+          first = false
+        } else {
+          lineTo(px, py)
+        }
+      }
+    }
+    close()
+  }
 }
 
 private fun buildRoadArmDashPath(

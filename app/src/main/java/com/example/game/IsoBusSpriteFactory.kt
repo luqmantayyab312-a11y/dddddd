@@ -28,12 +28,17 @@ import kotlin.math.sin
  * - +v (DOWN / DOWN_RIGHT) points down-right (~47°)
  */
 object IsoProjection {
-  const val UX = 0.84f
-  const val UY = -0.50f
-  const val VX = 0.64f
-  const val VY = 0.69f
+  const val UX = 0.80f
+  const val UY = -0.59f
+  const val VX = 0.78f
+  const val VY = 0.60f
   const val SPRITE_SIZE_PX = 512
   const val PX_PER_CELL = 172f
+}
+
+object OrthoProjection {
+  const val SPRITE_SIZE_PX = 384
+  const val PX_PER_CELL = 152f
 }
 
 /**
@@ -54,9 +59,23 @@ object IsoBusSpriteFactory {
     val taillightGlow: Int,
   )
 
-  fun renderParkedBus(busColor: VehicleColor): ImageBitmap {
+  fun parkedBusTierForCapacity(capacity: Int): Int =
+    when {
+      capacity <= 16 -> 0
+      capacity <= 24 -> 1
+      else -> 2
+    }
+
+  fun parkedBusHeightForCapacity(capacity: Int): Int =
+    when (parkedBusTierForCapacity(capacity)) {
+      0 -> 490
+      1 -> 565
+      else -> 630
+    }
+
+  fun renderParkedBus(busColor: VehicleColor, capacity: Int = 16): ImageBitmap {
     val bmpW = 256
-    val bmpH = 480
+    val bmpH = parkedBusHeightForCapacity(capacity)
     val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
 
@@ -85,16 +104,16 @@ object IsoBusSpriteFactory {
       shadowPaint,
     )
 
-    // 2. Wheels peeking cleanly along left and right sides
+    // 2. Wheels tucked cleanly inside lower body wheel arches
     val wheelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(22, 26, 36) }
-    val wheelHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(58, 66, 84) }
-    val wheelH = bodyH * 0.16f
-    val wheelW = 9f
-    for (wy in floatArrayOf(bodyTop + bodyH * 0.16f, bodyTop + bodyH * 0.68f)) {
-      canvas.drawRoundRect(bodyLeft - 4f, wy, bodyLeft + wheelW, wy + wheelH, 5f, 5f, wheelPaint)
-      canvas.drawRoundRect(bodyLeft - 3f, wy + 5f, bodyLeft + 2f, wy + wheelH - 5f, 3f, 3f, wheelHighlight)
-      canvas.drawRoundRect(bodyRight - wheelW, wy, bodyRight + 4f, wy + wheelH, 5f, 5f, wheelPaint)
-      canvas.drawRoundRect(bodyRight - 2f, wy + 5f, bodyRight + 3f, wy + wheelH - 5f, 3f, 3f, wheelHighlight)
+    val wheelHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(64, 74, 94) }
+    val wheelH = bodyH * 0.14f
+    val wheelW = 7f
+    for (wy in floatArrayOf(bodyTop + bodyH * 0.17f, bodyTop + bodyH * 0.69f)) {
+      canvas.drawRoundRect(bodyLeft - 1.5f, wy, bodyLeft + wheelW, wy + wheelH, 4f, 4f, wheelPaint)
+      canvas.drawRoundRect(bodyLeft - 0.5f, wy + 4f, bodyLeft + 2.5f, wy + wheelH - 4f, 2f, 2f, wheelHighlight)
+      canvas.drawRoundRect(bodyRight - wheelW, wy, bodyRight + 1.5f, wy + wheelH, 4f, 4f, wheelPaint)
+      canvas.drawRoundRect(bodyRight - 2.5f, wy + 4f, bodyRight + 0.5f, wy + wheelH - 4f, 2f, 2f, wheelHighlight)
     }
 
     // 3. Tiny side mirrors near front/lower body corners
@@ -276,13 +295,13 @@ object IsoBusSpriteFactory {
     }
 
     val pal = paletteFor(busColor)
-    val halfL = 0.87f
-    val halfW = 0.42f
-    val cornerR = 0.145f
-    val zBase = 0.085f
-    val zMid = 0.25f
-    val zShoulder = 0.55f
-    val zRoof = 0.675f
+    val halfL = 0.86f
+    val halfW = 0.345f
+    val cornerR = 0.088f
+    val zBase = 0.060f
+    val zMid = 0.185f
+    val zShoulder = 0.420f
+    val zRoof = 0.495f
 
     val perimeter = buildRoundedRectLoop(halfL, halfW, cornerR, cornerSteps = 7)
     val n = perimeter.size
@@ -363,12 +382,12 @@ object IsoBusSpriteFactory {
 
       val p0Bot = proj(a.l * 0.97f, a.w * 0.97f, zBase)
       val p1Bot = proj(b.l * 0.97f, b.w * 0.97f, zBase)
-      val p0Mid = proj(a.l * 1.005f, a.w * 1.005f, zMid)
-      val p1Mid = proj(b.l * 1.005f, b.w * 1.005f, zMid)
-      val p0Top = proj(a.l * 0.975f, a.w * 0.975f, zShoulder)
-      val p1Top = proj(b.l * 0.975f, b.w * 0.975f, zShoulder)
-      val p0Roof = proj(a.l * 0.86f, a.w * 0.84f, zRoof)
-      val p1Roof = proj(b.l * 0.86f, b.w * 0.84f, zRoof)
+      val p0Mid = proj(a.l * 1.002f, a.w * 1.002f, zMid)
+      val p1Mid = proj(b.l * 1.002f, b.w * 1.002f, zMid)
+      val p0Top = proj(a.l * 0.980f, a.w * 0.980f, zShoulder)
+      val p1Top = proj(b.l * 0.980f, b.w * 0.980f, zShoulder)
+      val p0Roof = proj(a.l * 0.905f, a.w * 0.890f, zRoof)
+      val p1Roof = proj(b.l * 0.905f, b.w * 0.890f, zRoof)
 
       // Lower skirt quad (zBase -> zMid)
       val lowerPath =
@@ -466,10 +485,10 @@ object IsoBusSpriteFactory {
     wallPaint.shader = null
 
     // 4. Camera-facing Side Wall Windows & Wheels
-    val sideWindowLStarts = floatArrayOf(-0.62f, -0.28f, 0.06f, 0.40f)
+    val sideWindowLStarts = floatArrayOf(-0.63f, -0.28f, 0.07f, 0.42f)
     val winLen = 0.25f
-    val winZBot = 0.295f
-    val winZTop = 0.505f
+    val winZBot = 0.218f
+    val winZTop = 0.382f
     for (l0 in sideWindowLStarts) {
       drawSideGlassWindow(
         canvas = canvas,
@@ -520,7 +539,7 @@ object IsoBusSpriteFactory {
     val roofPts = ArrayList<PointF>(n)
     for (i in 0 until n) {
       val p = perimeter[i]
-      val rp = proj(p.l * 0.865f, p.w * 0.845f, zRoof)
+      val rp = proj(p.l * 0.905f, p.w * 0.890f, zRoof)
       roofPts.add(rp)
       if (i == 0) roofPath.moveTo(rp.x, rp.y) else roofPath.lineTo(rp.x, rp.y)
     }
@@ -550,27 +569,378 @@ object IsoBusSpriteFactory {
     val roofRimPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.4f
-        color = lerpColor(pal.roofBright, AndroidColor.WHITE, 0.42f)
+        strokeWidth = 2.2f
+        color = lerpColor(pal.roofBright, AndroidColor.WHITE, 0.48f)
       }
     canvas.drawPath(roofPath, roofRimPaint)
-
-    // Subtle outer contour around roof top to keep bevel crisp
-    val roofInnerSeam =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.4f
-        color = AndroidColor.argb(40, 18, 24, 42)
-      }
-    canvas.drawPath(roofPath, roofInnerSeam)
 
     // 7. Crisp Isometric White Direction Arrow on Roof
     drawIsometricRoofArrow(canvas = canvas, zRoof = zRoof + 0.006f, proj = ::proj)
 
     // 8. Front/Side tiny A-pillar mirrors (drawn after roof bevel so far-side mirror peeks neatly)
     if (frontFacesCam) {
-      drawMirror(canvas, l = 0.65f, w = sideSign * (halfW + 0.048f), z = 0.41f, pal = pal, proj = ::proj)
+      drawMirror(canvas, l = 0.65f, w = sideSign * (halfW + 0.042f), z = 0.31f, pal = pal, proj = ::proj)
     }
+
+    return bmp.asImageBitmap()
+  }
+
+  /**
+   * Renders a 2.5D top-down + south-tilted miniature bus matching the orthographic parking lot:
+   * - Clean 3D extruded body with glossy beveled roof and vibrant colors
+   * - Wheels tucked smoothly INSIDE recessed wheel arches along camera-facing sides (never sticking out)
+   * - Proportional 2/3/4 side windows, sloped front windshield + lights, and crisp white roof arrow
+   */
+  fun renderOrthoBus(
+    busColor: VehicleColor,
+    angleDeg: Float,
+    lengthInCells: Float,
+    widthInCells: Float = 0.84f,
+  ): ImageBitmap {
+    val size = OrthoProjection.SPRITE_SIZE_PX
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+
+    val cx = size * 0.5f
+    val cy = size * 0.5f
+    val pxPerCell = OrthoProjection.PX_PER_CELL
+
+    val rad = angleDeg * (PI / 180.0)
+    val fx = cos(rad).toFloat()
+    val fy = sin(rad).toFloat()
+    val rx = -fy
+    val ry = fx
+
+    fun proj(l: Float, w: Float, z: Float): PointF {
+      val sx = cx + (l * fx + w * rx) * pxPerCell
+      val sy = cy + (l * fy + w * ry) * 0.94f * pxPerCell - (z - 0.22f) * 0.45f * pxPerCell
+      return PointF(sx, sy)
+    }
+
+    val pal = orthoPaletteFor(busColor)
+    val halfL = (lengthInCells * 0.470f).coerceIn(0.45f, 0.90f)
+    val halfW = (widthInCells * 0.460f).coerceIn(0.32f, 0.44f)
+    val cornerR = (halfW * 0.34f).coerceIn(0.11f, 0.16f)
+    val zBase = 0.055f
+    val zMid = 0.19f
+    val zShoulder = 0.47f
+    val zRoof = 0.58f
+
+    val perimeter = buildRoundedRectLoop(halfL, halfW, cornerR, cornerSteps = 7)
+    val n = perimeter.size
+
+    // 1. Soft contact shadow underneath the bus
+    run {
+      val shadowPath = Path()
+      perimeter.forEachIndexed { idx, p ->
+        val sp = proj(p.l * 1.04f, p.w * 1.04f, 0.0f)
+        if (idx == 0) shadowPath.moveTo(sp.x, sp.y + 4f) else shadowPath.lineTo(sp.x, sp.y + 4f)
+      }
+      shadowPath.close()
+      val shadowPaint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          this.color = AndroidColor.argb(82, 10, 16, 30)
+          maskFilter = BlurMaskFilter(7.5f, BlurMaskFilter.Blur.NORMAL)
+        }
+      canvas.drawPath(shadowPath, shadowPaint)
+    }
+
+    // 2. Dark underbody shadow plate
+    run {
+      val basePath = Path()
+      perimeter.forEachIndexed { idx, p ->
+        val pt = proj(p.l * 0.94f, p.w * 0.94f, zBase - 0.008f)
+        if (idx == 0) basePath.moveTo(pt.x, pt.y) else basePath.lineTo(pt.x, pt.y)
+      }
+      basePath.close()
+      canvas.drawPath(
+        basePath,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = AndroidColor.rgb(20, 25, 38) },
+      )
+    }
+
+    val wallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    val seamPaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.4f
+      }
+
+    val sideFacesCam = ry >= 0f
+    val sideSign = if (sideFacesCam) 1f else -1f
+    val frontFacesCam = fy > 0.18f
+    val rearFacesCam = fy < -0.18f
+
+    // 3. Lofted 3D walls for downward-facing surfaces
+    for (i in 0 until n) {
+      val a = perimeter[i]
+      val b = perimeter[(i + 1) % n]
+      val midL = (a.l + b.l) * 0.5f
+      val midW = (a.w + b.w) * 0.5f
+
+      val outL = b.w - a.w
+      val outW = -(b.l - a.l)
+      val outLen = hypot(outL.toDouble(), outW.toDouble()).toFloat().coerceAtLeast(1e-4f)
+      val nl = outL / outLen
+      val nw = outW / outLen
+      val screenNx = nl * fx + nw * rx
+      val screenNy = nl * fy + nw * ry
+
+      if (screenNy < -0.22f) continue
+
+      val sunDot = (-screenNx * 0.45f + screenNy * 0.25f).coerceIn(-1f, 1f)
+      val wallColor =
+        lerpColor(
+          pal.sideShade,
+          pal.sideSun,
+          ((sunDot + 0.65f) / 1.35f).coerceIn(0f, 1f),
+        )
+      val lowerColor = lerpColor(wallColor, pal.deepContour, 0.22f)
+
+      val p0Bot = proj(a.l * 0.96f, a.w * 0.96f, zBase)
+      val p1Bot = proj(b.l * 0.96f, b.w * 0.96f, zBase)
+      val p0Mid = proj(a.l * 1.00f, a.w * 1.00f, zMid)
+      val p1Mid = proj(b.l * 1.00f, b.w * 1.00f, zMid)
+      val p0Top = proj(a.l * 0.975f, a.w * 0.975f, zShoulder)
+      val p1Top = proj(b.l * 0.975f, b.w * 0.975f, zShoulder)
+      val p0Roof = proj(a.l * 0.875f, a.w * 0.855f, zRoof)
+      val p1Roof = proj(b.l * 0.875f, b.w * 0.855f, zRoof)
+
+      val lowerPath =
+        Path().apply {
+          moveTo(p0Bot.x, p0Bot.y)
+          lineTo(p1Bot.x, p1Bot.y)
+          lineTo(p1Mid.x, p1Mid.y)
+          lineTo(p0Mid.x, p0Mid.y)
+          close()
+        }
+      wallPaint.shader =
+        LinearGradient(
+          p0Mid.x,
+          p0Mid.y,
+          p0Bot.x,
+          p0Bot.y,
+          wallColor,
+          lowerColor,
+          Shader.TileMode.CLAMP,
+        )
+      canvas.drawPath(lowerPath, wallPaint)
+      seamPaint.color = lowerColor
+      canvas.drawPath(lowerPath, seamPaint)
+
+      val upperPath =
+        Path().apply {
+          moveTo(p0Mid.x, p0Mid.y)
+          lineTo(p1Mid.x, p1Mid.y)
+          lineTo(p1Top.x, p1Top.y)
+          lineTo(p0Top.x, p0Top.y)
+          close()
+        }
+      wallPaint.shader =
+        LinearGradient(
+          p0Top.x,
+          p0Top.y,
+          p0Mid.x,
+          p0Mid.y,
+          lerpColor(wallColor, pal.roofMain, 0.35f),
+          wallColor,
+          Shader.TileMode.CLAMP,
+        )
+      canvas.drawPath(upperPath, wallPaint)
+      seamPaint.color = wallColor
+      canvas.drawPath(upperPath, seamPaint)
+
+      val bevelPath =
+        Path().apply {
+          moveTo(p0Top.x, p0Top.y)
+          lineTo(p1Top.x, p1Top.y)
+          lineTo(p1Roof.x, p1Roof.y)
+          lineTo(p0Roof.x, p0Roof.y)
+          close()
+        }
+      val bevelTopCol =
+        if (screenNx < 0f || (midL < 0f && !frontFacesCam)) pal.roofBright
+        else lerpColor(pal.roofMain, pal.roofBright, 0.32f)
+      wallPaint.shader =
+        LinearGradient(
+          p0Roof.x,
+          p0Roof.y,
+          p0Top.x,
+          p0Top.y,
+          bevelTopCol,
+          lerpColor(wallColor, pal.roofMain, 0.55f),
+          Shader.TileMode.CLAMP,
+        )
+      canvas.drawPath(bevelPath, wallPaint)
+      seamPaint.color = lerpColor(wallColor, pal.roofMain, 0.50f)
+      canvas.drawPath(bevelPath, seamPaint)
+
+      if (screenNy > 0.08f) {
+        canvas.drawLine(
+          p0Bot.x,
+          p0Bot.y,
+          p1Bot.x,
+          p1Bot.y,
+          Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = pal.deepContour
+            style = Paint.Style.STROKE
+            strokeWidth = 2.0f
+            strokeCap = Paint.Cap.ROUND
+          },
+        )
+      }
+      if (abs(midW) > halfW * 0.72f || abs(midL) > halfL * 0.75f) {
+        canvas.drawLine(
+          p0Mid.x,
+          p0Mid.y,
+          p1Mid.x,
+          p1Mid.y,
+          Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = AndroidColor.argb(55, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 1.3f
+          },
+        )
+      }
+    }
+    wallPaint.shader = null
+
+    // 4. Side Windows & Tucked Wheels (only when side wall faces camera, never sticking out on vertical UP/DOWN)
+    if (abs(ry) > 0.20f) {
+      val winCount =
+        when {
+          lengthInCells >= 1.65f -> 4
+          lengthInCells >= 1.40f -> 3
+          else -> 2
+        }
+      val winSpanTotal = (halfL * 2f - 0.34f).coerceAtLeast(0.50f)
+      val winGap = 0.075f
+      val winLen = ((winSpanTotal - winGap * (winCount - 1)) / winCount).coerceIn(0.16f, 0.26f)
+      val startL = -((winCount * winLen + (winCount - 1) * winGap) * 0.5f)
+      for (k in 0 until winCount) {
+        val l0 = startL + k * (winLen + winGap)
+        drawSideGlassWindow(
+          canvas = canvas,
+          lStart = l0,
+          lEnd = l0 + winLen,
+          wPos = sideSign * (halfW - 0.002f),
+          zBot = 0.255f,
+          zTop = 0.435f,
+          proj = ::proj,
+        )
+      }
+
+      val wheelOffsetL = (halfL * 0.56f).coerceIn(0.28f, 0.50f)
+      for (wl in floatArrayOf(-wheelOffsetL, wheelOffsetL)) {
+        drawOrthoTuckedWheel(
+          canvas = canvas,
+          wheelL = wl,
+          wheelW = sideSign * (halfW - 0.014f),
+          fwdX = fx,
+          fwdY = fy,
+          pxPerCell = pxPerCell,
+          proj = ::proj,
+        )
+      }
+    }
+
+    // 5. Front/Rear Windows & Lights
+    if (frontFacesCam) {
+      drawOrthoFrontWindshieldAndLights(
+        canvas = canvas,
+        halfL = halfL,
+        halfW = halfW,
+        pal = pal,
+        proj = ::proj,
+      )
+    } else if (rearFacesCam) {
+      drawOrthoRearWindowAndTaillights(
+        canvas = canvas,
+        halfL = halfL,
+        halfW = halfW,
+        pal = pal,
+        proj = ::proj,
+      )
+    }
+
+    // 6. Glossy Top Roof Deck
+    val roofPath = Path()
+    val roofPts = ArrayList<PointF>(n)
+    for (i in 0 until n) {
+      val p = perimeter[i]
+      val rp = proj(p.l * 0.875f, p.w * 0.855f, zRoof)
+      roofPts.add(rp)
+      if (i == 0) roofPath.moveTo(rp.x, rp.y) else roofPath.lineTo(rp.x, rp.y)
+    }
+    roofPath.close()
+
+    val rMinX = roofPts.minOf { it.x }
+    val rMaxX = roofPts.maxOf { it.x }
+    val rMinY = roofPts.minOf { it.y }
+    val rMaxY = roofPts.maxOf { it.y }
+
+    canvas.drawPath(
+      roofPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader =
+          LinearGradient(
+            rMinX,
+            rMinY,
+            rMaxX,
+            rMaxY,
+            intArrayOf(pal.roofBright, pal.roofMain, lerpColor(pal.roofMain, pal.sideSun, 0.30f)),
+            floatArrayOf(0f, 0.54f, 1f),
+            Shader.TileMode.CLAMP,
+          )
+      },
+    )
+
+    // Crisp front windshield brow hint on top nose when bus points UP/AWAY so direction reads cleanly
+    if (!frontFacesCam) {
+      val browHalfW = halfW * 0.62f
+      val browPath =
+        Path().apply {
+          val p0 = proj(halfL * 0.875f, -browHalfW, zRoof)
+          val p1 = proj(halfL * 0.875f, browHalfW, zRoof)
+          val p2 = proj(halfL * 0.965f, browHalfW * 0.88f, zShoulder + 0.03f)
+          val p3 = proj(halfL * 0.965f, -browHalfW * 0.88f, zShoulder + 0.03f)
+          moveTo(p0.x, p0.y)
+          lineTo(p1.x, p1.y)
+          lineTo(p2.x, p2.y)
+          lineTo(p3.x, p3.y)
+          close()
+        }
+      canvas.drawPath(
+        browPath,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(24, 42, 74) },
+      )
+    }
+
+    canvas.drawPath(
+      roofPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.0f
+        color = lerpColor(pal.roofBright, AndroidColor.WHITE, 0.40f)
+      },
+    )
+    canvas.drawPath(
+      roofPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f
+        color = AndroidColor.argb(38, 16, 22, 38)
+      },
+    )
+
+    // 7. Crisp White Roof Arrow scaled neatly for short/medium/long buses
+    drawOrthoRoofArrow(
+      canvas = canvas,
+      zRoof = zRoof + 0.005f,
+      halfL = halfL,
+      halfW = halfW,
+      proj = ::proj,
+    )
 
     return bmp.asImageBitmap()
   }
@@ -624,8 +994,8 @@ object IsoBusSpriteFactory {
             topP.y,
             botP.x,
             botP.y,
-            AndroidColor.rgb(24, 40, 72),
-            AndroidColor.rgb(38, 76, 128),
+            AndroidColor.rgb(14, 24, 46),
+            AndroidColor.rgb(28, 56, 98),
             Shader.TileMode.CLAMP,
           )
       }
@@ -665,12 +1035,12 @@ object IsoBusSpriteFactory {
     // Dark recessed wheel arch
     val archPath = Path()
     val archSteps = 12
-    val archRadiusL = 0.155f
-    val archCenterZ = 0.105f
+    val archRadiusL = 0.132f
+    val archCenterZ = 0.072f
     for (i in 0..archSteps) {
       val theta = PI * i / archSteps
       val dl = -archRadiusL * cos(theta).toFloat()
-      val dz = 0.135f * sin(theta).toFloat()
+      val dz = 0.105f * sin(theta).toFloat()
       val pt = proj(wheelL + dl, wheelW * 0.995f, archCenterZ + dz)
       if (i == 0) archPath.moveTo(pt.x, pt.y) else archPath.lineTo(pt.x, pt.y)
     }
@@ -681,17 +1051,17 @@ object IsoBusSpriteFactory {
     // 3D Elliptical rubber tire
     val tirePath = Path()
     val tireSteps = 24
-    val tireR = 0.125f
+    val tireR = 0.102f
     for (i in 0 until tireSteps) {
       val theta = 2.0 * PI * i / tireSteps
       val dl = tireR * cos(theta).toFloat()
       val dz = tireR * sin(theta).toFloat()
-      val pt = proj(wheelL + dl, wheelW + 0.012f * sign(wheelW), 0.115f + dz)
+      val pt = proj(wheelL + dl, wheelW + 0.008f * sign(wheelW), 0.085f + dz)
       if (i == 0) tirePath.moveTo(pt.x, pt.y) else tirePath.lineTo(pt.x, pt.y)
     }
     tirePath.close()
 
-    val wc = proj(wheelL, wheelW + 0.012f * sign(wheelW), 0.115f)
+    val wc = proj(wheelL, wheelW + 0.008f * sign(wheelW), 0.085f)
     val tirePaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader =
@@ -716,12 +1086,12 @@ object IsoBusSpriteFactory {
 
     // Silver-gray hubcap center
     val hubPath = Path()
-    val hubR = 0.064f
+    val hubR = 0.052f
     for (i in 0 until 18) {
       val theta = 2.0 * PI * i / 18
       val dl = hubR * cos(theta).toFloat()
       val dz = hubR * sin(theta).toFloat()
-      val pt = proj(wheelL + dl, wheelW + 0.016f * sign(wheelW), 0.115f + dz)
+      val pt = proj(wheelL + dl, wheelW + 0.012f * sign(wheelW), 0.085f + dz)
       if (i == 0) hubPath.moveTo(pt.x, pt.y) else hubPath.lineTo(pt.x, pt.y)
     }
     hubPath.close()
@@ -758,19 +1128,19 @@ object IsoBusSpriteFactory {
     val wHalf = halfW * 0.78f
     val lTop = halfL * 0.942f
     val lBot = halfL * 0.988f
-    val zBot = 0.29f
-    val zTop = 0.545f
+    val zBot = 0.215f
+    val zTop = 0.415f
 
     val wsPath =
       Path().apply {
         val bl = proj(lBot, -wHalf * 0.80f, zBot)
         val br = proj(lBot, wHalf * 0.80f, zBot)
-        val mr = proj(lBot, wHalf, zBot + 0.06f)
-        val tr = proj(lTop, wHalf * 0.96f, zTop - 0.05f)
+        val mr = proj(lBot, wHalf, zBot + 0.045f)
+        val tr = proj(lTop, wHalf * 0.96f, zTop - 0.038f)
         val tcr = proj(lTop, wHalf * 0.76f, zTop)
         val tcl = proj(lTop, -wHalf * 0.76f, zTop)
-        val tl = proj(lTop, -wHalf * 0.96f, zTop - 0.05f)
-        val ml = proj(lBot, -wHalf, zBot + 0.06f)
+        val tl = proj(lTop, -wHalf * 0.96f, zTop - 0.038f)
+        val ml = proj(lBot, -wHalf, zBot + 0.045f)
         moveTo(bl.x, bl.y)
         lineTo(br.x, br.y)
         quadTo(proj(lBot, wHalf, zBot).x, proj(lBot, wHalf, zBot).y, mr.x, mr.y)
@@ -793,20 +1163,20 @@ object IsoBusSpriteFactory {
             topCenter.y,
             botCenter.x + 18f,
             botCenter.y,
-            AndroidColor.rgb(22, 38, 68),
-            AndroidColor.rgb(44, 88, 148),
+            AndroidColor.rgb(14, 24, 46),
+            AndroidColor.rgb(30, 62, 108),
             Shader.TileMode.CLAMP,
           )
       }
     canvas.drawPath(wsPath, wsPaint)
 
     // Bright glass reflection stripe across front windshield
-    val r1 = proj(lTop + 0.01f, -wHalf * 0.45f, zTop - 0.04f)
-    val r2 = proj(lBot - 0.01f, -wHalf * 0.12f, zBot + 0.04f)
+    val r1 = proj(lTop + 0.01f, -wHalf * 0.45f, zTop - 0.03f)
+    val r2 = proj(lBot - 0.01f, -wHalf * 0.12f, zBot + 0.03f)
     val reflPaint =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AndroidColor.argb(95, 185, 232, 255)
-        strokeWidth = 6.5f
+        strokeWidth = 5.5f
         strokeCap = Paint.Cap.ROUND
       }
     canvas.drawLine(r1.x, r1.y, r2.x, r2.y, reflPaint)
@@ -814,7 +1184,7 @@ object IsoBusSpriteFactory {
     val wsStroke =
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.4f
+        strokeWidth = 2.2f
         color = AndroidColor.rgb(14, 22, 38)
       }
     canvas.drawPath(wsPath, wsStroke)
@@ -822,10 +1192,10 @@ object IsoBusSpriteFactory {
     // Front grille slot between headlights
     val grillePath =
       Path().apply {
-        val g0 = proj(halfL * 1.004f, -0.13f, 0.145f)
-        val g1 = proj(halfL * 1.004f, 0.13f, 0.145f)
-        val g2 = proj(halfL * 1.004f, 0.12f, 0.215f)
-        val g3 = proj(halfL * 1.004f, -0.12f, 0.215f)
+        val g0 = proj(halfL * 1.004f, -0.105f, 0.110f)
+        val g1 = proj(halfL * 1.004f, 0.105f, 0.110f)
+        val g2 = proj(halfL * 1.004f, 0.095f, 0.165f)
+        val g3 = proj(halfL * 1.004f, -0.095f, 0.165f)
         moveTo(g0.x, g0.y)
         lineTo(g1.x, g1.y)
         lineTo(g2.x, g2.y)
@@ -840,13 +1210,13 @@ object IsoBusSpriteFactory {
     // Two bright 3D headlights
     for (signW in floatArrayOf(-1f, 1f)) {
       val hw = signW * halfW * 0.64f
-      val hlCenter = proj(halfL * 0.996f, hw, 0.185f)
+      val hlCenter = proj(halfL * 0.996f, hw, 0.140f)
       val hlPath = Path()
       for (i in 0 until 14) {
         val t = 2.0 * PI * i / 14
-        val dw = 0.068f * cos(t).toFloat()
-        val dz = 0.044f * sin(t).toFloat()
-        val pt = proj(halfL * 0.996f, hw + dw, 0.185f + dz)
+        val dw = 0.056f * cos(t).toFloat()
+        val dz = 0.034f * sin(t).toFloat()
+        val pt = proj(halfL * 0.996f, hw + dw, 0.140f + dz)
         if (i == 0) hlPath.moveTo(pt.x, pt.y) else hlPath.lineTo(pt.x, pt.y)
       }
       hlPath.close()
@@ -873,42 +1243,30 @@ object IsoBusSpriteFactory {
     pal: Palette,
     proj: (Float, Float, Float) -> PointF,
   ) {
-    val wHalf = halfW * 0.65f
-    val lFace = -halfL * 0.968f
-    val rwPath =
-      Path().apply {
-        val p0 = proj(lFace, -wHalf, 0.34f)
-        val p1 = proj(lFace, wHalf, 0.34f)
-        val p2 = proj(-halfL * 0.935f, wHalf * 0.94f, 0.515f)
-        val p3 = proj(-halfL * 0.935f, -wHalf * 0.94f, 0.515f)
-        moveTo(p0.x, p0.y)
-        lineTo(p1.x, p1.y)
-        lineTo(p2.x, p2.y)
-        lineTo(p3.x, p3.y)
-        close()
-      }
-    canvas.drawPath(
-      rwPath,
-      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(24, 40, 70) },
-    )
-    canvas.drawPath(
-      rwPath,
+    // Clean body-colored rear panel with crisp bumper seam and taillights (keeps front vs rear immediately distinct)
+    val seamA = proj(-halfL * 0.992f, -halfW * 0.66f, 0.195f)
+    val seamB = proj(-halfL * 0.992f, halfW * 0.66f, 0.195f)
+    canvas.drawLine(
+      seamA.x,
+      seamA.y,
+      seamB.x,
+      seamB.y,
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.0f
-        color = AndroidColor.rgb(14, 22, 38)
+        strokeWidth = 1.5f
+        color = AndroidColor.argb(65, 14, 22, 38)
       },
     )
 
     // Rear glowing taillights
     for (signW in floatArrayOf(-1f, 1f)) {
-      val tw = signW * halfW * 0.66f
+      val tw = signW * halfW * 0.64f
       val tlPath =
         Path().apply {
-          val p0 = proj(-halfL * 0.996f, tw - 0.065f, 0.155f)
-          val p1 = proj(-halfL * 0.996f, tw + 0.065f, 0.155f)
-          val p2 = proj(-halfL * 0.996f, tw + 0.058f, 0.222f)
-          val p3 = proj(-halfL * 0.996f, tw - 0.058f, 0.222f)
+          val p0 = proj(-halfL * 0.996f, tw - 0.052f, 0.115f)
+          val p1 = proj(-halfL * 0.996f, tw + 0.052f, 0.115f)
+          val p2 = proj(-halfL * 0.996f, tw + 0.046f, 0.165f)
+          val p3 = proj(-halfL * 0.996f, tw - 0.046f, 0.165f)
           moveTo(p0.x, p0.y)
           lineTo(p1.x, p1.y)
           lineTo(p2.x, p2.y)
@@ -975,13 +1333,13 @@ object IsoBusSpriteFactory {
   ) {
     val pts =
       listOf(
-        Vec2(-0.42f, -0.092f),
-        Vec2(-0.42f, 0.092f),
-        Vec2(0.05f, 0.092f),
-        Vec2(0.05f, 0.235f),
-        Vec2(0.45f, 0.0f),
-        Vec2(0.05f, -0.235f),
-        Vec2(0.05f, -0.092f),
+        Vec2(-0.42f, -0.068f),
+        Vec2(-0.42f, 0.068f),
+        Vec2(0.06f, 0.068f),
+        Vec2(0.06f, 0.180f),
+        Vec2(0.44f, 0.0f),
+        Vec2(0.06f, -0.180f),
+        Vec2(0.06f, -0.068f),
       )
 
     val arrowPath = Path()
@@ -995,12 +1353,12 @@ object IsoBusSpriteFactory {
     val shadowPath = Path()
     pts.forEachIndexed { idx, v ->
       val pt = proj(v.l, v.w, zRoof)
-      if (idx == 0) shadowPath.moveTo(pt.x + 1.5f, pt.y + 3.0f) else shadowPath.lineTo(pt.x + 1.5f, pt.y + 3.0f)
+      if (idx == 0) shadowPath.moveTo(pt.x + 1.2f, pt.y + 2.2f) else shadowPath.lineTo(pt.x + 1.2f, pt.y + 2.2f)
     }
     shadowPath.close()
     canvas.drawPath(
       shadowPath,
-      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.argb(72, 16, 22, 38) },
+      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.argb(65, 16, 22, 38) },
     )
 
     // Crisp dark outline + pure white fill
@@ -1008,10 +1366,10 @@ object IsoBusSpriteFactory {
       arrowPath,
       Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 6.0f
+        strokeWidth = 4.6f
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
-        color = AndroidColor.rgb(24, 32, 52)
+        color = AndroidColor.rgb(22, 26, 38)
       },
     )
     canvas.drawPath(
@@ -1059,33 +1417,378 @@ object IsoBusSpriteFactory {
     return out
   }
 
+  private fun drawOrthoTuckedWheel(
+    canvas: Canvas,
+    wheelL: Float,
+    wheelW: Float,
+    fwdX: Float,
+    fwdY: Float,
+    pxPerCell: Float,
+    proj: (Float, Float, Float) -> PointF,
+  ) {
+    val archPath = Path()
+    val archSteps = 12
+    val archRadiusL = 0.132f
+    val archCenterZ = 0.075f
+    for (i in 0..archSteps) {
+      val theta = PI * i / archSteps
+      val dl = -archRadiusL * cos(theta).toFloat()
+      val dz = 0.118f * sin(theta).toFloat()
+      val pt = proj(wheelL + dl, wheelW * 0.985f, archCenterZ + dz)
+      if (i == 0) archPath.moveTo(pt.x, pt.y) else archPath.lineTo(pt.x, pt.y)
+    }
+    archPath.close()
+    canvas.drawPath(archPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(14, 18, 28) })
+
+    val tirePath = Path()
+    val tireSteps = 22
+    val tireR = 0.106f
+    for (i in 0 until tireSteps) {
+      val theta = 2.0 * PI * i / tireSteps
+      val dl = tireR * cos(theta).toFloat()
+      val dz = tireR * sin(theta).toFloat()
+      val pt = proj(wheelL + dl, wheelW + 0.004f * sign(wheelW), 0.088f + dz)
+      if (i == 0) tirePath.moveTo(pt.x, pt.y) else tirePath.lineTo(pt.x, pt.y)
+    }
+    tirePath.close()
+
+    val wc = proj(wheelL, wheelW + 0.004f * sign(wheelW), 0.088f)
+    canvas.drawPath(
+      tirePath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader =
+          RadialGradient(
+            wc.x - 2f,
+            wc.y - 3f,
+            tireR * pxPerCell * 1.1f,
+            AndroidColor.rgb(52, 60, 78),
+            AndroidColor.rgb(18, 22, 32),
+            Shader.TileMode.CLAMP,
+          )
+      },
+    )
+    canvas.drawPath(
+      tirePath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f
+        color = AndroidColor.rgb(12, 16, 24)
+      },
+    )
+
+    val hubPath = Path()
+    val hubR = 0.054f
+    for (i in 0 until 16) {
+      val theta = 2.0 * PI * i / 16
+      val dl = hubR * cos(theta).toFloat()
+      val dz = hubR * sin(theta).toFloat()
+      val pt = proj(wheelL + dl, wheelW + 0.006f * sign(wheelW), 0.088f + dz)
+      if (i == 0) hubPath.moveTo(pt.x, pt.y) else hubPath.lineTo(pt.x, pt.y)
+    }
+    hubPath.close()
+    canvas.drawPath(
+      hubPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader =
+          LinearGradient(
+            wc.x - fwdX * 6f,
+            wc.y - fwdY * 6f - 6f,
+            wc.x + fwdX * 6f,
+            wc.y + fwdY * 6f + 6f,
+            AndroidColor.rgb(214, 224, 242),
+            AndroidColor.rgb(112, 128, 156),
+            Shader.TileMode.CLAMP,
+          )
+      },
+    )
+    canvas.drawCircle(wc.x, wc.y, 2.0f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(52, 64, 88) })
+  }
+
+  private fun drawOrthoFrontWindshieldAndLights(
+    canvas: Canvas,
+    halfL: Float,
+    halfW: Float,
+    pal: Palette,
+    proj: (Float, Float, Float) -> PointF,
+  ) {
+    val wHalf = halfW * 0.76f
+    val lTop = halfL * 0.90f
+    val lBot = halfL * 0.985f
+    val zBot = 0.25f
+    val zTop = 0.49f
+
+    val wsPath =
+      Path().apply {
+        val bl = proj(lBot, -wHalf * 0.80f, zBot)
+        val br = proj(lBot, wHalf * 0.80f, zBot)
+        val mr = proj(lBot, wHalf, zBot + 0.05f)
+        val tr = proj(lTop, wHalf * 0.94f, zTop - 0.04f)
+        val tcr = proj(lTop, wHalf * 0.74f, zTop)
+        val tcl = proj(lTop, -wHalf * 0.74f, zTop)
+        val tl = proj(lTop, -wHalf * 0.94f, zTop - 0.04f)
+        val ml = proj(lBot, -wHalf, zBot + 0.05f)
+        moveTo(bl.x, bl.y)
+        lineTo(br.x, br.y)
+        quadTo(proj(lBot, wHalf, zBot).x, proj(lBot, wHalf, zBot).y, mr.x, mr.y)
+        lineTo(tr.x, tr.y)
+        quadTo(proj(lTop, wHalf * 0.94f, zTop).x, proj(lTop, wHalf * 0.94f, zTop).y, tcr.x, tcr.y)
+        lineTo(tcl.x, tcl.y)
+        quadTo(proj(lTop, -wHalf * 0.94f, zTop).x, proj(lTop, -wHalf * 0.94f, zTop).y, tl.x, tl.y)
+        lineTo(ml.x, ml.y)
+        quadTo(proj(lBot, -wHalf, zBot).x, proj(lBot, -wHalf, zBot).y, bl.x, bl.y)
+        close()
+      }
+
+    val topCenter = proj(lTop, 0f, zTop)
+    val botCenter = proj(lBot, 0f, zBot)
+    canvas.drawPath(
+      wsPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader =
+          LinearGradient(
+            topCenter.x - 12f,
+            topCenter.y,
+            botCenter.x + 12f,
+            botCenter.y,
+            AndroidColor.rgb(22, 38, 68),
+            AndroidColor.rgb(42, 84, 144),
+            Shader.TileMode.CLAMP,
+          )
+      },
+    )
+    canvas.drawPath(
+      wsPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.0f
+        color = AndroidColor.rgb(14, 22, 38)
+      },
+    )
+
+    for (signW in floatArrayOf(-1f, 1f)) {
+      val hw = signW * halfW * 0.62f
+      val hlPath = Path()
+      for (i in 0 until 12) {
+        val t = 2.0 * PI * i / 12
+        val dw = 0.056f * cos(t).toFloat()
+        val dz = 0.036f * sin(t).toFloat()
+        val pt = proj(halfL * 0.992f, hw + dw, 0.155f + dz)
+        if (i == 0) hlPath.moveTo(pt.x, pt.y) else hlPath.lineTo(pt.x, pt.y)
+      }
+      hlPath.close()
+      canvas.drawPath(hlPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(255, 244, 184) })
+      canvas.drawPath(
+        hlPath,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeWidth = 1.6f
+          color = pal.deepContour
+        },
+      )
+    }
+  }
+
+  private fun drawOrthoRearWindowAndTaillights(
+    canvas: Canvas,
+    halfL: Float,
+    halfW: Float,
+    pal: Palette,
+    proj: (Float, Float, Float) -> PointF,
+  ) {
+    val wHalf = halfW * 0.62f
+    val rwPath =
+      Path().apply {
+        val p0 = proj(-halfL * 0.965f, -wHalf, 0.29f)
+        val p1 = proj(-halfL * 0.965f, wHalf, 0.29f)
+        val p2 = proj(-halfL * 0.905f, wHalf * 0.92f, 0.46f)
+        val p3 = proj(-halfL * 0.905f, -wHalf * 0.92f, 0.46f)
+        moveTo(p0.x, p0.y)
+        lineTo(p1.x, p1.y)
+        lineTo(p2.x, p2.y)
+        lineTo(p3.x, p3.y)
+        close()
+      }
+    canvas.drawPath(rwPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(24, 40, 70) })
+    canvas.drawPath(
+      rwPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f
+        color = AndroidColor.rgb(14, 22, 38)
+      },
+    )
+
+    for (signW in floatArrayOf(-1f, 1f)) {
+      val tw = signW * halfW * 0.64f
+      val tlPath =
+        Path().apply {
+          val p0 = proj(-halfL * 0.992f, tw - 0.056f, 0.135f)
+          val p1 = proj(-halfL * 0.992f, tw + 0.056f, 0.135f)
+          val p2 = proj(-halfL * 0.992f, tw + 0.050f, 0.195f)
+          val p3 = proj(-halfL * 0.992f, tw - 0.050f, 0.195f)
+          moveTo(p0.x, p0.y)
+          lineTo(p1.x, p1.y)
+          lineTo(p2.x, p2.y)
+          lineTo(p3.x, p3.y)
+          close()
+        }
+      canvas.drawPath(tlPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.taillightGlow })
+      canvas.drawPath(
+        tlPath,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeWidth = 1.5f
+          color = pal.deepContour
+        },
+      )
+    }
+  }
+
+  private fun drawOrthoRoofArrow(
+    canvas: Canvas,
+    zRoof: Float,
+    halfL: Float,
+    halfW: Float,
+    proj: (Float, Float, Float) -> PointF,
+  ) {
+    val scaleL = (halfL * 0.54f).coerceIn(0.28f, 0.44f)
+    val scaleW = (halfW * 0.56f).coerceIn(0.18f, 0.24f)
+    val pts =
+      listOf(
+        Vec2(-0.88f * scaleL, -0.34f * scaleW),
+        Vec2(-0.88f * scaleL, 0.34f * scaleW),
+        Vec2(0.12f * scaleL, 0.34f * scaleW),
+        Vec2(0.12f * scaleL, 0.92f * scaleW),
+        Vec2(0.95f * scaleL, 0.0f),
+        Vec2(0.12f * scaleL, -0.92f * scaleW),
+        Vec2(0.12f * scaleL, -0.34f * scaleW),
+      )
+
+    val arrowPath = Path()
+    val shadowPath = Path()
+    pts.forEachIndexed { idx, v ->
+      val pt = proj(v.l, v.w, zRoof)
+      if (idx == 0) {
+        arrowPath.moveTo(pt.x, pt.y)
+        shadowPath.moveTo(pt.x + 1.0f, pt.y + 2.0f)
+      } else {
+        arrowPath.lineTo(pt.x, pt.y)
+        shadowPath.lineTo(pt.x + 1.0f, pt.y + 2.0f)
+      }
+    }
+    arrowPath.close()
+    shadowPath.close()
+
+    canvas.drawPath(
+      shadowPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.argb(65, 16, 22, 38) },
+    )
+    canvas.drawPath(
+      arrowPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4.6f
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+        color = AndroidColor.rgb(24, 32, 52)
+      },
+    )
+    canvas.drawPath(
+      arrowPath,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = AndroidColor.WHITE
+      },
+    )
+  }
+
+  private fun orthoPaletteFor(color: VehicleColor): Palette {
+    return when (color) {
+      VehicleColor.GREEN ->
+        Palette(
+          roofBright = AndroidColor.rgb(164, 255, 68),
+          roofMain = AndroidColor.rgb(112, 232, 28),
+          sideSun = AndroidColor.rgb(86, 198, 18),
+          sideShade = AndroidColor.rgb(58, 154, 10),
+          deepContour = AndroidColor.rgb(30, 94, 4),
+          taillightGlow = AndroidColor.rgb(255, 86, 78),
+        )
+      VehicleColor.PURPLE ->
+        Palette(
+          roofBright = AndroidColor.rgb(198, 122, 255),
+          roofMain = AndroidColor.rgb(148, 58, 240),
+          sideSun = AndroidColor.rgb(122, 42, 206),
+          sideShade = AndroidColor.rgb(92, 24, 164),
+          deepContour = AndroidColor.rgb(54, 10, 102),
+          taillightGlow = AndroidColor.rgb(255, 86, 98),
+        )
+      VehicleColor.BROWN ->
+        Palette(
+          roofBright = AndroidColor.rgb(184, 114, 98),
+          roofMain = AndroidColor.rgb(138, 74, 62),
+          sideSun = AndroidColor.rgb(112, 56, 46),
+          sideShade = AndroidColor.rgb(86, 38, 30),
+          deepContour = AndroidColor.rgb(48, 20, 16),
+          taillightGlow = AndroidColor.rgb(255, 92, 84),
+        )
+      VehicleColor.WHITE ->
+        Palette(
+          roofBright = AndroidColor.rgb(255, 255, 255),
+          roofMain = AndroidColor.rgb(238, 242, 248),
+          sideSun = AndroidColor.rgb(206, 214, 228),
+          sideShade = AndroidColor.rgb(164, 176, 196),
+          deepContour = AndroidColor.rgb(88, 98, 118),
+          taillightGlow = AndroidColor.rgb(255, 76, 86),
+        )
+      VehicleColor.CYAN ->
+        Palette(
+          roofBright = AndroidColor.rgb(142, 255, 252),
+          roofMain = AndroidColor.rgb(34, 236, 232),
+          sideSun = AndroidColor.rgb(18, 202, 198),
+          sideShade = AndroidColor.rgb(10, 152, 152),
+          deepContour = AndroidColor.rgb(4, 92, 96),
+          taillightGlow = AndroidColor.rgb(255, 86, 84),
+        )
+      VehicleColor.ORANGE ->
+        Palette(
+          roofBright = AndroidColor.rgb(255, 190, 92),
+          roofMain = AndroidColor.rgb(255, 142, 20),
+          sideSun = AndroidColor.rgb(226, 112, 12),
+          sideShade = AndroidColor.rgb(176, 78, 6),
+          deepContour = AndroidColor.rgb(112, 46, 2),
+          taillightGlow = AndroidColor.rgb(255, 76, 86),
+        )
+      else -> paletteFor(color)
+    }
+  }
+
   private fun paletteFor(color: VehicleColor): Palette {
     return when (color) {
       VehicleColor.RED ->
         Palette(
-          roofBright = AndroidColor.rgb(255, 118, 150),
-          roofMain = AndroidColor.rgb(237, 29, 82),
-          sideSun = AndroidColor.rgb(212, 20, 68),
-          sideShade = AndroidColor.rgb(164, 12, 50),
-          deepContour = AndroidColor.rgb(104, 6, 30),
-          taillightGlow = AndroidColor.rgb(255, 196, 48),
+          roofBright = AndroidColor.rgb(255, 114, 152),
+          roofMain = AndroidColor.rgb(245, 34, 96),
+          sideSun = AndroidColor.rgb(218, 22, 78),
+          sideShade = AndroidColor.rgb(166, 12, 56),
+          deepContour = AndroidColor.rgb(98, 6, 32),
+          taillightGlow = AndroidColor.rgb(255, 76, 98),
         )
       VehicleColor.BLUE ->
         Palette(
-          roofBright = AndroidColor.rgb(112, 206, 255),
-          roofMain = AndroidColor.rgb(26, 156, 245),
-          sideSun = AndroidColor.rgb(18, 126, 214),
-          sideShade = AndroidColor.rgb(12, 92, 168),
-          deepContour = AndroidColor.rgb(6, 54, 108),
+          roofBright = AndroidColor.rgb(120, 214, 255),
+          roofMain = AndroidColor.rgb(34, 162, 248),
+          sideSun = AndroidColor.rgb(22, 132, 222),
+          sideShade = AndroidColor.rgb(12, 92, 174),
+          deepContour = AndroidColor.rgb(6, 52, 108),
           taillightGlow = AndroidColor.rgb(255, 76, 98),
         )
       VehicleColor.YELLOW ->
         Palette(
-          roofBright = AndroidColor.rgb(255, 246, 120),
-          roofMain = AndroidColor.rgb(248, 218, 22),
-          sideSun = AndroidColor.rgb(226, 182, 8),
-          sideShade = AndroidColor.rgb(186, 138, 2),
-          deepContour = AndroidColor.rgb(120, 84, 0),
+          roofBright = AndroidColor.rgb(255, 252, 132),
+          roofMain = AndroidColor.rgb(255, 236, 28),
+          sideSun = AndroidColor.rgb(232, 198, 12),
+          sideShade = AndroidColor.rgb(190, 148, 4),
+          deepContour = AndroidColor.rgb(116, 86, 0),
           taillightGlow = AndroidColor.rgb(255, 68, 86),
         )
       else -> {
